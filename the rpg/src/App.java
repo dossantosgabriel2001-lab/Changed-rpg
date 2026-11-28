@@ -4,16 +4,13 @@
  * ============================================================================
  *
  * Criador de personagem em Java Swing, com visual de terminal monocromático.
+ * A tela de jogo fica separada na classe RpgScreen.java.
+ * A aplicação inicia em tela cheia sem decoração de janela.
  *
- * ORGANIZAÇÃO DO CÓDIGO
- *  1. Dados fixos: atributos, perícias, descrições e limites de pontos.
- *  2. Estado: valores distribuídos e referências aos componentes Swing.
- *  3. Inicialização: montagem da janela e dos dois terminais principais.
- *  4. Linhas de distribuição: atributos e perícias com botões +/-.
- *  5. Tooltip: descrição que acompanha o mouse.
- *  6. Distribuição e validação: regras que precisam ser cumpridas.
- *  7. Feedback: texto digitado, entrada do registro, alerta vermelho e tremor.
- *  8. Componentes visuais: painéis, contornos e botões personalizados.
+ * ORGANIZAÇÃO DO PROJETO
+ *  - App.java: criação da ficha, distribuição de pontos, validação e transição.
+ *  - RpgScreen.java: interface da sessão, status do jogador e histórico de eventos.
+ *  - RpgScreen.CharacterSheet: cópia dos dados transferidos entre as duas telas.
  *
  * REGRAS DA FICHA
  *  - Nome obrigatório.
@@ -43,6 +40,9 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
 import java.awt.LayoutManager;
 import java.awt.MouseInfo;
@@ -53,12 +53,17 @@ import java.awt.Toolkit;
 import java.awt.font.GlyphVector;
 import java.awt.event.AWTEventListener;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
 // Componentes Swing usados para montar a janela e seus controles.
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.DefaultComboBoxModel;
+import javax.swing.JComboBox;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -73,6 +78,10 @@ import javax.swing.Timer;
 import javax.swing.border.AbstractBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 
 /**
  * Classe principal. É responsável pelos dados da ficha, pela interface,
@@ -92,8 +101,8 @@ public class App {
     /** Descrições dos atributos, na mesma ordem do vetor STATS. */
     private static final String[] STAT_DESCRIPTIONS = {
         "Ajuda com atributos físicos.",
-        "Ajuda com energia e HP.",
-        "Ajuda a mexer com mecanismos, ler livros e obter dicas de puzzles.",
+        "Ajuda com energia e pontos de vida.",
+        "Ajuda a mexer com mecanismos, ler livros e obter dicas de enigmas.",
         "Ajuda a negociar com pessoas.",
         "Ajuda com agilidade e manuseio de itens.",
         "Ajuda a encontrar utilitários."
@@ -103,8 +112,37 @@ public class App {
     private static final String[] SKILLS = {
         "Atletismo", "Acrobacia", "Furtividade", "Religião", "Adestrar",
         "Intuição", "Medicina", "Percepção", "Atuação", "Persuasão",
-        "Auto controle"
+        "Autocontrole"
     };
+
+    private static final ClassOption[] CLASSES = {
+        new ClassOption("Sujeito de Teste", 0, 0, 8,
+                "Força de Vontade (+8 de energia máxima)\nCanivete (item)"),
+        new ClassOption("Cientista", 0, 1, 0,
+                "Entendimento de látex (+1 em Autocontrole)\nCartão de acesso nível 2 (item)"),
+        new ClassOption("Guarda", 3, 0, 0,
+                "Casca dura (+3 de HP)\nBastão de choque (item)")
+    };
+
+    private static final String[] CHARACTERISTIC_CHOICES = {
+        "Selecione uma característica",
+        "Persistente",
+        "Sono profundo",
+        "Eficiente",
+        "Mente resiliente"
+    };
+
+    private static final String[] TRAUMA_CHOICES = {
+        "Selecione um trauma",
+        "Coração mole",
+        "Sono leve",
+        "Fraqueza",
+        "Condenado"
+    };
+
+    private static final int RESISTANCE_INDEX = 1;
+    private static final int DEXTERITY_INDEX = 4;
+    private static final int SELF_CONTROL_SKILL_INDEX = 10;
 
     /** Descrições das perícias, na mesma ordem do vetor SKILLS. */
     private static final String[] SKILL_DESCRIPTIONS = {
@@ -129,6 +167,10 @@ public class App {
 
     /** Cor de bordas secundárias, um verde mais discreto que o texto. */
     private static final Color DIM_GREEN = new Color(105, 155, 110);
+
+    private static final Color[] PRIMARY_STATUS_COLORS = {
+        new Color(0, 211, 128), new Color(255, 171, 0), Color.WHITE
+    };
 
     /** Total de pontos disponíveis para os seis atributos. */
     private static final int TOTAL_STAT_POINTS = 15;
@@ -181,11 +223,31 @@ public class App {
     private final OutlinedLabel skillPointsLabel =
             new OutlinedLabel("", SwingConstants.LEFT);
 
+    /** Valores calculados dos status principais, atualizados com a distribuição. */
+    private final JLabel[] primaryStatusValueLabels = new JLabel[3];
+
     /** Campo de texto usado para informar o nome do personagem. */
     private final JTextField nameField = new JTextField();
 
     /** Campo de texto usado para informar a idade do personagem. */
     private final JTextField ageField = new JTextField();
+
+    /** Seletor da classe e painel com suas habilidades. */
+    private final JComboBox<ClassOption> classSelector = new JComboBox<>(CLASSES);
+
+    private final JTextArea classAbilitiesText = new JTextArea(2, 20);
+
+    /** Seletores obrigatórios de característica e trauma, com uma segunda característica opcional. */
+    private final JComboBox<String> firstCharacteristicSelector =
+            new JComboBox<>(CHARACTERISTIC_CHOICES);
+    private final JComboBox<String> secondCharacteristicSelector =
+            new JComboBox<>(CHARACTERISTIC_CHOICES);
+    private final JComboBox<String> traumaSelector = new JComboBox<>(TRAUMA_CHOICES);
+
+    private final JTextArea[] choiceDescriptionLabels = new JTextArea[3];
+    private JPanel secondCharacteristicRow;
+    private boolean updatingChoiceOptions;
+    private JComboBox<String> lastChangedCharacteristicSelector;
 
     /** Área reservada ao registro de validação, dentro do terminal de perícias. */
     private final JPanel detailsArea = new JPanel(null);
@@ -227,6 +289,9 @@ public class App {
     /** Evita sobrepor dois efeitos de falha ao mesmo tempo. */
     private boolean failureFeedbackInProgress;
 
+    /** Evita iniciar mais de uma animação de fechamento. */
+    private boolean closing;
+
     /** Painel raiz, que desenha o fundo e aplica o flash apenas sobre a interface. */
     private TerminalBackgroundPanel terminalBackgroundPanel;
 
@@ -235,6 +300,12 @@ public class App {
 
     /** Janela principal do aplicativo. */
     private JFrame frame;
+
+    /** Impede que a ficha seja transferida mais de uma vez para a sessão. */
+    private boolean rpgStarted;
+
+    /** Referência à tela de jogo para que outros sistemas possam atualizá-la. */
+    private RpgScreen rpgScreen;
 
     /** Janela flutuante usada para mostrar as descrições ao passar o mouse. */
     private JWindow tipWindow;
@@ -245,6 +316,9 @@ public class App {
     /** Descrição atualmente mostrada; null indica que nenhuma está ativa. */
     private String currentTipText;
 
+    /** Listener global do mouse, removido quando a aplicação é encerrada. */
+    private AWTEventListener tooltipMouseListener;
+
     // ------------------------------------------------------------------------
     // 3. INICIALIZAÇÃO E MONTAGEM DA INTERFACE
     // ------------------------------------------------------------------------
@@ -254,65 +328,233 @@ public class App {
         SwingUtilities.invokeLater(() -> new App().showWindow());
     }
 
-    /**
-     * Constrói a janela com dois terminais lado a lado:
-     * atributos à esquerda e perícias/registro de validação à direita.
-     */
+    /** Dados e bônus concedidos por uma classe. */
+    private static class ClassOption {
+        private final String name;
+        private final int hpBonus;
+        private final int selfControlBonus;
+        private final int energyBonus;
+        private final String abilities;
+
+        ClassOption(String name, int hpBonus, int selfControlBonus,
+                int energyBonus, String abilities) {
+            this.name = name;
+            this.hpBonus = hpBonus;
+            this.selfControlBonus = selfControlBonus;
+            this.energyBonus = energyBonus;
+            this.abilities = abilities;
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /** Cartão colorido que apresenta um dos status principais. */
+    private static class PrimaryStatusCard extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private final JLabel valueLabel;
+        private final Color cardColor;
+        private static final int FIXED_WIDTH = 220;
+        private int shadowOffset = 5;
+
+        PrimaryStatusCard(Color cardColor, JLabel valueLabel) {
+            super(new BorderLayout());
+            this.cardColor = cardColor;
+            this.valueLabel = valueLabel;
+            setOpaque(false);
+            add(valueLabel, BorderLayout.CENTER);
+            setFixedSize();
+        }
+
+        /** Mantém a largura estável; valores máximos maiores não redimensionam o cartão. */
+        private void setFixedSize() {
+            shadowOffset = 5;
+            valueLabel.setFont(new Font("SansSerif", Font.BOLD, 18));
+            setBorder(BorderFactory.createEmptyBorder(
+                    0, 0, shadowOffset, shadowOffset));
+            setPreferredSize(new Dimension(FIXED_WIDTH, 44));
+            setMinimumSize(new Dimension(FIXED_WIDTH, 44));
+            setMaximumSize(new Dimension(FIXED_WIDTH, 44));
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            g2.setColor(cardColor.darker());
+            g2.fillRect(shadowOffset, shadowOffset,
+                    getWidth() - shadowOffset, getHeight() - shadowOffset);
+            g2.setColor(cardColor);
+            g2.fillRect(0, 0, getWidth() - shadowOffset,
+                    getHeight() - shadowOffset);
+            g2.dispose();
+            super.paintComponent(graphics);
+        }
+    }
+
+    /** Constrói a janela principal com as três seções visíveis lado a lado. */
     private void showWindow() {
         // Define as dimensões e o comportamento da janela principal.
-        frame = new JFrame("SYSTEM TERMINAL // CHARACTER SETUP");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(1360, 800);
-        frame.setMinimumSize(new Dimension(1180, 690));
-        frame.setLocationRelativeTo(null);
+        frame = new JFrame("TERMINAL DO SISTEMA // CRIAÇÃO DE PERSONAGEM");
+        // Sem decoração para que a sessão ocupe a tela inteira desde a abertura.
+        frame.setUndecorated(true);
+        frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        frame.setResizable(false);
+        frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                closeWindow();
+            }
+        });
 
-        // O painel raiz mantém o fundo escuro e organiza os dois terminais.
         terminalBackgroundPanel = new TerminalBackgroundPanel(
-                new java.awt.GridLayout(1, 2, 22, 0));
+                new BorderLayout(0, 12));
+        terminalBackgroundPanel.setBorder(
+                BorderFactory.createEmptyBorder(10, 14, 14, 14));
 
-        // Monta o terminal de atributos e o terminal de perícias separadamente.
-        JPanel attributeSide = createAttributeApplication();
-        JPanel skillSide = createSkillApplication();
+        JPanel sections = new JPanel(new java.awt.GridLayout(1, 3, 14, 0));
+        sections.setOpaque(false);
+        sections.add(createCharacterApplication());
+        sections.add(createAttributeApplication());
+        sections.add(createSkillApplication());
+        terminalBackgroundPanel.add(sections, BorderLayout.CENTER);
 
-        terminalBackgroundPanel.add(attributeSide);
-        terminalBackgroundPanel.add(skillSide);
+        JButton continueButton = new RoundedButton("> CONTINUAR");
+        continueButton.setFont(new Font("Monospaced", Font.BOLD, 19));
+        continueButton.setForeground(TERMINAL_GREEN);
+        continueButton.setPreferredSize(new Dimension(340, 52));
+        continueButton.addActionListener(event -> continueCreation());
+        JButton exitButton = new RoundedButton("> FECHAR");
+        exitButton.setFont(new Font("Monospaced", Font.BOLD, 17));
+        exitButton.setForeground(TERMINAL_GREEN);
+        exitButton.setPreferredSize(new Dimension(180, 52));
+        exitButton.addActionListener(event -> closeWindow());
+        JPanel buttonArea = new JPanel(new FlowLayout(FlowLayout.CENTER, 14, 0));
+        buttonArea.setOpaque(false);
+        buttonArea.add(continueButton);
+        buttonArea.add(exitButton);
+        terminalBackgroundPanel.add(buttonArea, BorderLayout.SOUTH);
+
         frame.setContentPane(terminalBackgroundPanel);
 
         // Configura as descrições e a atualização automática das validações.
         setupTooltip();
+        ((AbstractDocument) ageField.getDocument()).setDocumentFilter(
+                new DigitsOnlyDocumentFilter());
         addValidationListener(nameField);
         addValidationListener(ageField);
 
         // Atualiza os contadores e os botões antes de exibir a janela.
         updateStatControls();
         updateSkillControls();
+        // Tela cheia sem decoração, mas sem alternar o modo exclusivo da placa de vídeo.
+        // Esse modo costuma evitar piscadas e engasgos na troca de telas.
+        Rectangle screenBounds = frame.getGraphicsConfiguration().getBounds();
+        frame.setBounds(screenBounds);
         frame.setVisible(true);
+        requestWindowForeground();
+        // Solicita foco inicial ao campo de nome depois que a janela estiver visível.
+        SwingUtilities.invokeLater(() -> {
+            if (nameField.isShowing() && nameField.isEnabled()) {
+                nameField.requestFocusInWindow();
+            }
+        });
     }
 
-    /**
-     * Cria o terminal esquerdo, que reúne nome, idade, atributos e o botão
-     * principal para concluir a criação do personagem.
-     */
-    private JPanel createAttributeApplication() {
-        JPanel side = new JPanel(new BorderLayout(0, 14));
-        side.setOpaque(false);
-        side.setBorder(BorderFactory.createEmptyBorder(22, 38, 18, 10));
+    /** Tenta trazer a janela para frente sem roubar o foco do campo de texto. */
+    private void requestWindowForeground() {
+        frame.toFront();
+        frame.requestFocus();
+        frame.requestFocusInWindow();
+    }
 
-        // Painel com borda e cabeçalho do terminal de atributos.
-        TerminalPanel terminal = new TerminalPanel("SYSTEM TERMINAL // ATTRIBUTES");
-        terminal.setBorder(BorderFactory.createEmptyBorder(60, 24, 18, 24));
+    /** Fecha a aplicação sem uma animação de tela inteira. */
+    private void closeWindow() {
+        if (closing) {
+            return;
+        }
+        closing = true;
+        hideTooltip();
+        disposeWindow();
+    }
+
+    /** Libera as janelas do aplicativo após o fechamento. */
+    private void disposeWindow() {
+        if (detailsAnimationTimer != null) {
+            detailsAnimationTimer.stop();
+        }
+        if (typewriterTimer != null) {
+            typewriterTimer.stop();
+        }
+        if (failureFeedbackTimer != null) {
+            failureFeedbackTimer.stop();
+        }
+        if (tooltipMouseListener != null) {
+            Toolkit.getDefaultToolkit().removeAWTEventListener(tooltipMouseListener);
+        }
+        if (tipWindow != null) {
+            tipWindow.dispose();
+        }
+        frame.dispose();
+        System.exit(0);
+    }
+
+    /** Cria a aba de identidade, classe, características e trauma. */
+    private JPanel createCharacterApplication() {
+        TerminalPanel terminal = new TerminalPanel("TERMINAL DO SISTEMA // PERSONAGEM");
+        terminal.setBorder(BorderFactory.createEmptyBorder(62, 32, 24, 32));
+        terminal.setLayout(new BorderLayout(0, 18));
+
+        JPanel identityPanel = new JPanel(new BorderLayout(0, 12));
+        identityPanel.setOpaque(false);
+        JPanel identityFields = new JPanel(new java.awt.GridLayout(3, 2, 10, 8));
+        identityFields.setOpaque(false);
+        identityFields.add(createSectionLabel("NOME:"));
+        identityFields.add(styleTextField(nameField, 21));
+        identityFields.add(createSectionLabel("IDADE:"));
+        identityFields.add(styleTextField(ageField, 21));
+        identityFields.add(createSectionLabel("CLASSE:"));
+        classSelector.setFont(new Font("Monospaced", Font.BOLD, 17));
+        classSelector.setForeground(TERMINAL_GREEN);
+        classSelector.setBackground(TERMINAL_BLACK);
+        classSelector.addActionListener(event -> updateSelectedClass());
+        classSelector.setToolTipText(formatTooltip(getClassBonusDescription(
+                (ClassOption) classSelector.getSelectedItem())));
+        identityFields.add(classSelector);
+        terminal.add(identityFields, BorderLayout.NORTH);
+
+        JPanel abilitiesPanel = new JPanel(new BorderLayout(0, 2));
+        abilitiesPanel.setOpaque(false);
+        OutlinedLabel abilitiesTitle = new OutlinedLabel("> HABILIDADES",
+                SwingConstants.LEFT);
+        abilitiesTitle.setFont(new Font("Monospaced", Font.BOLD, 15));
+        abilitiesTitle.setForeground(TERMINAL_GREEN);
+        abilitiesPanel.add(abilitiesTitle, BorderLayout.NORTH);
+        classAbilitiesText.setFont(new Font("Monospaced", Font.PLAIN, 14));
+        classAbilitiesText.setForeground(TERMINAL_GREEN);
+        classAbilitiesText.setOpaque(false);
+        classAbilitiesText.setEditable(false);
+        classAbilitiesText.setLineWrap(true);
+        classAbilitiesText.setWrapStyleWord(true);
+        classAbilitiesText.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 0));
+        classAbilitiesText.setText(CLASSES[0].abilities);
+        abilitiesPanel.add(classAbilitiesText, BorderLayout.CENTER);
+        JPanel selectionPanel = createCharacteristicAndTraumaPanel();
+        JPanel classInfoPanel = new JPanel(new BorderLayout(0, 20));
+        classInfoPanel.setOpaque(false);
+        classInfoPanel.add(abilitiesPanel, BorderLayout.NORTH);
+        classInfoPanel.add(selectionPanel, BorderLayout.CENTER);
+        terminal.add(classInfoPanel, BorderLayout.CENTER);
+        return terminal;
+    }
+
+    /** Cria a aba de atributos e os status calculados. */
+    private JPanel createAttributeApplication() {
+        TerminalPanel terminal = new TerminalPanel("TERMINAL DO SISTEMA // ATRIBUTOS");
+        terminal.setBorder(BorderFactory.createEmptyBorder(62, 32, 24, 32));
         terminal.setLayout(new BorderLayout(0, 12));
 
-        // Campos de identidade: duas linhas com rótulo à esquerda e entrada à direita.
-        JPanel identityPanel = new JPanel(new java.awt.GridLayout(2, 2, 10, 10));
-        identityPanel.setOpaque(false);
-        identityPanel.add(createSectionLabel("NAME:"));
-        identityPanel.add(styleTextField(nameField, 21));
-        identityPanel.add(createSectionLabel("AGE:"));
-        identityPanel.add(styleTextField(ageField, 21));
-        terminal.add(identityPanel, BorderLayout.NORTH);
-
-        // Área que organiza o contador de pontos e as seis linhas de atributos.
         JPanel statsArea = new JPanel(new BorderLayout(0, 8));
         statsArea.setOpaque(false);
         statPointsLabel.setFont(new Font("Monospaced", Font.BOLD, 18));
@@ -326,41 +568,399 @@ public class App {
             addStatRow(statsRows, i);
         }
         statsArea.add(statsRows, BorderLayout.CENTER);
+        statsArea.add(createPrimaryStatusPanel(), BorderLayout.SOUTH);
         terminal.add(statsArea, BorderLayout.CENTER);
-        side.add(terminal, BorderLayout.CENTER);
-
-        // Botão de conclusão fica fora da moldura interna, mas no mesmo lado da tela.
-        JButton continueButton = new RoundedButton("> CONTINUE");
-        continueButton.setFont(new Font("Monospaced", Font.BOLD, 19));
-        continueButton.setForeground(TERMINAL_GREEN);
-        continueButton.setPreferredSize(new Dimension(340, 52));
-        continueButton.addActionListener(event -> continueCreation());
-
-        JPanel buttonArea = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-        buttonArea.setOpaque(false);
-        buttonArea.add(continueButton);
-        side.add(buttonArea, BorderLayout.SOUTH);
-
-        return side;
+        return terminal;
     }
 
-    /**
-     * Cria o terminal direito, que reúne o contador de perícias, as onze
-     * perícias distribuíveis e o registro de validação no rodapé do próprio painel.
-     */
-    private JPanel createSkillApplication() {
-        JPanel side = new JPanel(new BorderLayout());
-        side.setOpaque(false);
-        side.setBorder(BorderFactory.createEmptyBorder(22, 10, 18, 38));
+    /** Monta características e trauma em cartões separados e fáceis de identificar. */
+    private JPanel createCharacteristicAndTraumaPanel() {
+        JPanel selections = new JPanel(new java.awt.GridLayout(1, 2, 12, 0));
+        selections.setOpaque(false);
 
-        TerminalPanel terminal = new TerminalPanel("SYSTEM TERMINAL // SKILL MATRIX");
+        styleChoiceSelector(firstCharacteristicSelector);
+        styleChoiceSelector(secondCharacteristicSelector);
+        styleChoiceSelector(traumaSelector);
+
+        firstCharacteristicSelector.addActionListener(event -> {
+            if (updatingChoiceOptions) {
+                return;
+            }
+            lastChangedCharacteristicSelector = firstCharacteristicSelector;
+            updateChoiceOptions(true);
+            updateChoiceTooltips();
+            refreshValidationDetails();
+        });
+        secondCharacteristicSelector.addActionListener(event -> {
+            if (updatingChoiceOptions) {
+                return;
+            }
+            lastChangedCharacteristicSelector = secondCharacteristicSelector;
+            updateChoiceOptions(true);
+            updateChoiceTooltips();
+            refreshValidationDetails();
+        });
+        traumaSelector.addActionListener(event -> {
+            if (updatingChoiceOptions) {
+                return;
+            }
+            updateTraumaSelection();
+            refreshValidationDetails();
+        });
+
+        JPanel characteristicCard = createChoiceCard("> CARACTERÍSTICAS");
+        characteristicCard.add(createChoiceField(
+                "1ª CARACTERÍSTICA", firstCharacteristicSelector));
+        secondCharacteristicRow = createChoiceField(
+                "2ª CARACTERÍSTICA", secondCharacteristicSelector);
+        secondCharacteristicRow.setVisible(false);
+        characteristicCard.add(secondCharacteristicRow);
+
+        JPanel traumaCard = createChoiceCard("> TRAUMA");
+        traumaCard.add(createChoiceField("TRAUMA SELECIONADO", traumaSelector));
+
+        selections.add(characteristicCard);
+        selections.add(traumaCard);
+
+        updateChoiceOptions(false);
+        updateChoiceTooltips();
+        return selections;
+    }
+
+    /** Cartão visual compartilhado pelas escolhas de personalidade. */
+    private JPanel createChoiceCard(String titleText) {
+        JPanel card = new JPanel();
+        card.setLayout(new javax.swing.BoxLayout(card, javax.swing.BoxLayout.Y_AXIS));
+        card.setOpaque(true);
+        card.setBackground(TERMINAL_BLACK);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(DIM_GREEN, 1),
+                BorderFactory.createEmptyBorder(9, 11, 9, 11)));
+
+        OutlinedLabel title = new OutlinedLabel(titleText, SwingConstants.LEFT);
+        title.setFont(new Font("Monospaced", Font.BOLD, 15));
+        title.setForeground(TERMINAL_GREEN);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.add(title);
+        card.add(javax.swing.Box.createVerticalStrut(6));
+        return card;
+    }
+
+    private JPanel createChoiceField(String labelText, JComboBox<String> selector) {
+        JPanel field = new JPanel();
+        field.setLayout(new javax.swing.BoxLayout(field, javax.swing.BoxLayout.Y_AXIS));
+        field.setOpaque(false);
+        field.setBorder(BorderFactory.createEmptyBorder(3, 0, 5, 0));
+
+        OutlinedLabel label = new OutlinedLabel(labelText + ":", SwingConstants.LEFT);
+        label.setFont(new Font("Monospaced", Font.BOLD, 13));
+        label.setForeground(TERMINAL_GREEN);
+        label.setAlignmentX(Component.LEFT_ALIGNMENT);
+        field.add(label);
+
+        selector.setPreferredSize(new Dimension(220, 34));
+        selector.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        selector.setAlignmentX(Component.LEFT_ALIGNMENT);
+        field.add(selector);
+
+        // JTextArea com quebra automática: JLabel/HTML podia calcular uma altura
+        // menor do que o texto realmente precisava e deixar a descrição cortada
+        // ou visualmente escondida atrás do próximo campo.
+        JTextArea descriptionLabel = new JTextArea(5, 24);
+        descriptionLabel.setFont(new Font("Monospaced", Font.PLAIN, 11));
+        descriptionLabel.setForeground(DIM_GREEN);
+        descriptionLabel.setBackground(TERMINAL_BLACK);
+        descriptionLabel.setOpaque(false);
+        descriptionLabel.setEditable(false);
+        descriptionLabel.setFocusable(false);
+        descriptionLabel.setLineWrap(true);
+        descriptionLabel.setWrapStyleWord(true);
+        descriptionLabel.setBorder(BorderFactory.createEmptyBorder(3, 2, 4, 2));
+        descriptionLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        descriptionLabel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 82));
+        field.add(descriptionLabel);
+
+        if (selector == firstCharacteristicSelector) {
+            choiceDescriptionLabels[0] = descriptionLabel;
+        } else if (selector == secondCharacteristicSelector) {
+            choiceDescriptionLabels[1] = descriptionLabel;
+        } else if (selector == traumaSelector) {
+            choiceDescriptionLabels[2] = descriptionLabel;
+        }
+        return field;
+    }
+
+    /** Aplica o estilo dos campos de seleção. */
+    private void styleChoiceSelector(JComboBox<String> selector) {
+        selector.setFont(new Font("Monospaced", Font.BOLD, 17));
+        selector.setForeground(TERMINAL_GREEN);
+        selector.setBackground(TERMINAL_BLACK);
+    }
+
+    /** Mostra a segunda característica apenas com Condenado. */
+    private void updateTraumaSelection() {
+        boolean condemned = "Condenado".equals(traumaSelector.getSelectedItem());
+        secondCharacteristicRow.setVisible(condemned);
+        updateChoiceOptions(false);
+        updateChoiceTooltips();
+        secondCharacteristicRow.getParent().revalidate();
+        secondCharacteristicRow.getParent().repaint();
+    }
+
+    /** Remove do menu opções incompatíveis ou já escolhidas na outra característica. */
+    private void updateChoiceOptions(boolean characteristicChanged) {
+        if (updatingChoiceOptions) {
+            return;
+        }
+
+        updatingChoiceOptions = true;
+        try {
+            String first = (String) firstCharacteristicSelector.getSelectedItem();
+            String second = (String) secondCharacteristicSelector.getSelectedItem();
+            String trauma = (String) traumaSelector.getSelectedItem();
+            String placeholder = CHARACTERISTIC_CHOICES[0];
+
+            if (characteristicChanged && "Sono leve".equals(trauma)
+                    && (isSleepCharacteristic(first) || isSleepCharacteristic(second))) {
+                trauma = TRAUMA_CHOICES[0];
+            } else if (!characteristicChanged && "Sono leve".equals(trauma)) {
+                if (isSleepCharacteristic(first)) {
+                    first = placeholder;
+                }
+                if (isSleepCharacteristic(second)) {
+                    second = placeholder;
+                }
+            }
+
+            // Nunca permite manter a mesma característica nos dois seletores.
+            // Preserva a escolha que o jogador acabou de fazer e limpa a outra.
+            if (!placeholder.equals(first) && first.equals(second)) {
+                if (lastChangedCharacteristicSelector == secondCharacteristicSelector) {
+                    first = placeholder;
+                } else {
+                    second = placeholder;
+                }
+            }
+
+            boolean condemned = "Condenado".equals(trauma);
+            if (!condemned) {
+                second = placeholder;
+            }
+
+            boolean lightSleepSelected = "Sono leve".equals(trauma);
+            boolean sleepCharacteristicSelected =
+                    isSleepCharacteristic(first) || isSleepCharacteristic(second);
+
+            // A primeira lista exclui a segunda escolha, e vice-versa.
+            replaceChoiceOptions(firstCharacteristicSelector, first,
+                    lightSleepSelected, false, second);
+            replaceChoiceOptions(secondCharacteristicSelector, second,
+                    lightSleepSelected, false, first);
+            replaceChoiceOptions(traumaSelector, trauma,
+                    false, sleepCharacteristicSelected, null);
+
+            secondCharacteristicRow.setVisible(condemned);
+            secondCharacteristicRow.getParent().revalidate();
+            secondCharacteristicRow.getParent().repaint();
+        } finally {
+            updatingChoiceOptions = false;
+        }
+    }
+
+    private void replaceChoiceOptions(JComboBox<String> selector, String selected,
+            boolean blockSleepCharacteristics, boolean blockLightSleep,
+            String excludedChoice) {
+        boolean traumaChoice = selector == traumaSelector;
+        String[] choices = traumaChoice ? TRAUMA_CHOICES : CHARACTERISTIC_CHOICES;
+        String placeholder = choices[0];
+        DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
+        List<String> availableChoices = new ArrayList<>();
+        for (int i = 1; i < choices.length; i++) {
+            if (blockLightSleep && "Sono leve".equals(choices[i])) {
+                continue;
+            }
+            if (blockSleepCharacteristics && isSleepCharacteristic(choices[i])) {
+                continue;
+            }
+            if (excludedChoice != null && excludedChoice.equals(choices[i])) {
+                continue;
+            }
+            availableChoices.add(choices[i]);
+        }
+
+        boolean selectedOptionAvailable = selected != null
+                && !placeholder.equals(selected) && availableChoices.contains(selected);
+        if (!selectedOptionAvailable) {
+            model.addElement(placeholder);
+            selected = placeholder;
+        }
+        for (String choice : availableChoices) {
+            model.addElement(choice);
+        }
+
+        selector.setModel(model);
+        selector.setSelectedItem(selected);
+    }
+
+    private boolean isSleepCharacteristic(String choice) {
+        return "Sono profundo".equals(choice);
+    }
+
+    /** Atualiza descrições contextuais mostradas ao passar o mouse nas opções. */
+    private void updateChoiceTooltips() {
+        firstCharacteristicSelector.setToolTipText(
+                formatTooltip(getCharacteristicDescription(
+                        (String) firstCharacteristicSelector.getSelectedItem())));
+        secondCharacteristicSelector.setToolTipText(
+                formatTooltip(getCharacteristicDescription(
+                        (String) secondCharacteristicSelector.getSelectedItem())));
+        traumaSelector.setToolTipText(
+                formatTooltip(getTraumaDescription(
+                        (String) traumaSelector.getSelectedItem())));
+        choiceDescriptionLabels[0].setText(
+                getCharacteristicDescription(
+                        (String) firstCharacteristicSelector.getSelectedItem()));
+        choiceDescriptionLabels[1].setText(
+                getCharacteristicDescription(
+                        (String) secondCharacteristicSelector.getSelectedItem()));
+        choiceDescriptionLabels[2].setText(
+                getTraumaDescription((String) traumaSelector.getSelectedItem()));
+
+        // Recalcula as alturas depois de mudar o conteúdo para impedir que uma
+        // descrição longa ocupe a área visual do seletor ou do cartão seguinte.
+        for (JTextArea description : choiceDescriptionLabels) {
+            if (description != null) {
+                description.setCaretPosition(0);
+                description.revalidate();
+                description.repaint();
+            }
+        }
+    }
+
+    private String formatTooltip(String description) {
+        return "<html><div style='width:280px'>"
+                + escapeHtml(description).replace("\n", "<br>")
+                + "</div></html>";
+    }
+
+    private String getCharacteristicDescription(String choice) {
+        if ("Persistente".equals(choice)) {
+            return "Permite rolar o dado novamente após dormir.";
+        }
+        if ("Sono profundo".equals(choice)) {
+            return "Ao dormir, regenera o dobro de energia e 50% a mais de HP.";
+        }
+        if ("Eficiente".equals(choice)) {
+            return "Em luta, a cada 2 golpes o próximo não gasta energia.";
+        }
+        if ("Mente resiliente".equals(choice)) {
+            return "Ao ser infectado, role 1d20 com Autocontrole. Com resultado acima "
+                    + "de 15, ganha 1 dia; role novamente a cada novo dia.";
+        }
+        return "Selecione uma característica.";
+    }
+
+    private String getTraumaDescription(String choice) {
+        if ("Coração mole".equals(choice)) {
+            return "Não consegue finalizar a vida de alguém humano.";
+        }
+        if ("Sono leve".equals(choice)) {
+            return "Ao dormir, a energia e o HP regenerados são reduzidos pela metade.";
+        }
+        if ("Fraqueza".equals(choice)) {
+            return "Todos os ataques causam dano reduzido em 1/3.";
+        }
+        if ("Condenado".equals(choice)) {
+            return "Todos os resultados de rolagem recebem -2 e permite escolher "
+                    + "uma segunda característica.";
+        }
+        return "Selecione um trauma.";
+    }
+
+    /** Atualiza as habilidades selecionáveis da classe e seus bônus de status. */
+    private void updateSelectedClass() {
+        ClassOption selectedClass = (ClassOption) classSelector.getSelectedItem();
+        if (selectedClass == null) {
+            return;
+        }
+        classAbilitiesText.setText(selectedClass.abilities);
+        classAbilitiesText.setCaretPosition(0);
+        classSelector.setToolTipText(
+                formatTooltip(getClassBonusDescription(selectedClass)));
+        if (skillValueLabels[0] != null) {
+            updateSkillControls();
+        }
+        if (primaryStatusValueLabels[0] != null) {
+            updatePrimaryStatuses();
+        }
+        refreshValidationDetails();
+    }
+
+    /** Monta o texto de bônus exibido ao passar o mouse sobre o seletor de classe. */
+    private String getClassBonusDescription(ClassOption selectedClass) {
+        List<String> bonuses = new ArrayList<>();
+        if (selectedClass.hpBonus > 0) {
+            bonuses.add("+" + selectedClass.hpBonus + " de HP máximo");
+        }
+        if (selectedClass.energyBonus > 0) {
+            bonuses.add("+" + selectedClass.energyBonus + " de energia máxima");
+        }
+        if (selectedClass.selfControlBonus > 0) {
+            bonuses.add("+" + selectedClass.selfControlBonus + " em Autocontrole");
+        }
+        return "Bônus de " + selectedClass.name + ":\n" + String.join("\n", bonuses);
+    }
+
+    /** Cria o painel dos status derivados dos atributos e perícias distribuídos. */
+    private JPanel createPrimaryStatusPanel() {
+        JPanel statusPanel = new JPanel(new java.awt.GridBagLayout());
+        statusPanel.setOpaque(false);
+        statusPanel.setBorder(BorderFactory.createEmptyBorder(8, 0, 4, 0));
+
+        addPrimaryStatusCard(statusPanel, 0, 0,
+                "Se chegar a 0, você morre. Abaixo de 30%, perde 2 de inteligência, "
+                + "1 de destreza e 40% da energia máxima.");
+        addPrimaryStatusCard(statusPanel, 1, 1,
+                "Se chegar a 0, você desmaia. Abaixo de 30%, perde 2 de força, "
+                + "1 de destreza e 1 de resistência.");
+        addPrimaryStatusCard(statusPanel, 2, 2,
+                "Ao chegar à infecção máxima, você é infectado.");
+        return statusPanel;
+    }
+
+    /** Adiciona um cartão colorido para um status e associa sua descrição ao tooltip. */
+    private void addPrimaryStatusCard(JPanel panel, int index, int row,
+            String description) {
+        JLabel valueLabel = new JLabel("", SwingConstants.CENTER);
+        valueLabel.setFont(new Font("SansSerif", Font.BOLD, 16));
+        valueLabel.setForeground(Color.BLACK);
+        primaryStatusValueLabels[index] = valueLabel;
+
+        PrimaryStatusCard card = new PrimaryStatusCard(
+                PRIMARY_STATUS_COLORS[index], valueLabel);
+        attachTooltip(card, description);
+        attachTooltip(valueLabel, description);
+
+        java.awt.GridBagConstraints constraints = new java.awt.GridBagConstraints();
+        constraints.gridx = 0;
+        constraints.gridy = row;
+        constraints.weightx = 1;
+        constraints.insets = new Insets(row == 0 ? 0 : 6, 0, 0, 0);
+        constraints.anchor = java.awt.GridBagConstraints.WEST;
+        panel.add(card, constraints);
+    }
+
+    /** Cria a seção de perícias e o registro de validação. */
+    private JPanel createSkillApplication() {
+        TerminalPanel terminal = new TerminalPanel("TERMINAL DO SISTEMA // PERÍCIAS");
         terminal.setBorder(BorderFactory.createEmptyBorder(60, 22, 12, 22));
         terminal.setLayout(new BorderLayout(0, 8));
 
         // Cabeçalho da matriz de perícias e contador dos quatro pontos disponíveis.
         JPanel skillHeader = new JPanel(new BorderLayout(0, 5));
         skillHeader.setOpaque(false);
-        OutlinedLabel heading = new OutlinedLabel("> SKILL ALLOCATION", SwingConstants.LEFT);
+        OutlinedLabel heading = new OutlinedLabel("> DISTRIBUIÇÃO DE PERÍCIAS",
+                SwingConstants.LEFT);
         heading.setFont(new Font("Monospaced", Font.BOLD, 18));
         heading.setForeground(TERMINAL_GREEN);
         skillHeader.add(heading, BorderLayout.NORTH);
@@ -394,7 +994,7 @@ public class App {
         detailsArea.add(detailsCard);
 
         detailsCard.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
-        OutlinedLabel detailsTitle = new OutlinedLabel("> VALIDATION LOG",
+        OutlinedLabel detailsTitle = new OutlinedLabel("> REGISTRO DE VALIDAÇÃO",
                 SwingConstants.LEFT);
         detailsTitle.setFont(new Font("Monospaced", Font.BOLD, 16));
         detailsTitle.setForeground(TERMINAL_GREEN);
@@ -420,8 +1020,7 @@ public class App {
         });
 
         terminal.add(detailsArea, BorderLayout.SOUTH);
-        side.add(terminal, BorderLayout.CENTER);
-        return side;
+        return terminal;
     }
 
     // ------------------------------------------------------------------------
@@ -444,7 +1043,10 @@ public class App {
         field.setSelectionColor(new Color(35, 70, 42));
         field.setSelectedTextColor(new Color(225, 255, 228));
         field.setPreferredSize(new Dimension(210, 42));
-        field.setOpaque(false);
+        // O campo precisa pintar seu próprio fundo antes do texto e do cursor.
+        // A borda personalizada desenha somente o contorno; não cobre o conteúdo.
+        field.setOpaque(true);
+        field.setBackground(TERMINAL_BLACK);
         field.setBorder(new TerminalFieldBorder(field));
         return field;
     }
@@ -591,7 +1193,7 @@ public class App {
         tipWindow.setContentPane(tipLabel);
 
         // Ouvinte global: identifica quando o cursor entra, sai ou se move sobre a interface.
-        Toolkit.getDefaultToolkit().addAWTEventListener(new AWTEventListener() {
+        tooltipMouseListener = new AWTEventListener() {
             @Override
             public void eventDispatched(AWTEvent event) {
                 if (!(event instanceof MouseEvent)) {
@@ -605,12 +1207,15 @@ public class App {
                     updateTooltip();
                 }
             }
-        }, AWTEvent.MOUSE_MOTION_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
+        };
+        Toolkit.getDefaultToolkit().addAWTEventListener(tooltipMouseListener,
+                AWTEvent.MOUSE_MOTION_EVENT_MASK | AWTEvent.MOUSE_EVENT_MASK);
     }
 
     /** Descobre a descrição associada ao componente que está sob o cursor. */
     private void updateTooltip() {
-        if (frame == null || !frame.isShowing() || MouseInfo.getPointerInfo() == null) {
+        if (closing || frame == null || !frame.isShowing()
+                || MouseInfo.getPointerInfo() == null) {
             hideTooltip();
             return;
         }
@@ -638,11 +1243,48 @@ public class App {
             tipWindow.pack();
         }
 
-        // Mantém o tooltip um pouco afastado do cursor para não esconder a seleção.
-        tipWindow.setLocation(screenPoint.x + 16, screenPoint.y + 20);
+        Rectangle usableBounds = getUsableScreenBounds(screenPoint);
+        int x = screenPoint.x + 16;
+        if (x + tipWindow.getWidth() > usableBounds.x + usableBounds.width) {
+            x = screenPoint.x - tipWindow.getWidth() - 16;
+        }
+        x = Math.max(usableBounds.x,
+                Math.min(x, usableBounds.x + usableBounds.width - tipWindow.getWidth()));
+
+        int y = screenPoint.y + 20;
+        if (y + tipWindow.getHeight() > usableBounds.y + usableBounds.height) {
+            y = screenPoint.y - tipWindow.getHeight() - 12;
+        }
+        y = Math.max(usableBounds.y,
+                Math.min(y, usableBounds.y + usableBounds.height - tipWindow.getHeight()));
+
+        tipWindow.setLocation(x, y);
         if (!tipWindow.isVisible()) {
             tipWindow.setVisible(true);
         }
+    }
+
+    /** Retorna a área utilizável do monitor que contém o cursor. */
+    private Rectangle getUsableScreenBounds(Point screenPoint) {
+        GraphicsConfiguration configuration = frame.getGraphicsConfiguration();
+        for (GraphicsDevice device : GraphicsEnvironment
+                .getLocalGraphicsEnvironment().getScreenDevices()) {
+            for (GraphicsConfiguration candidate : device.getConfigurations()) {
+                if (candidate.getBounds().contains(screenPoint)) {
+                    configuration = candidate;
+                    break;
+                }
+            }
+            if (configuration.getBounds().contains(screenPoint)) {
+                break;
+            }
+        }
+
+        Rectangle bounds = configuration.getBounds();
+        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+        return new Rectangle(bounds.x + insets.left, bounds.y + insets.top,
+                bounds.width - insets.left - insets.right,
+                bounds.height - insets.top - insets.bottom);
     }
 
     /** Escapa caracteres especiais antes de inserir o texto do usuário no HTML do JLabel. */
@@ -719,7 +1361,7 @@ public class App {
     /** Atualiza contador e habilitação das setas dos atributos. */
     private void updateStatControls() {
         int spent = getStatPointsSpent();
-        statPointsLabel.setText("> ATTRIBUTE POINTS AVAILABLE: "
+        statPointsLabel.setText("> PONTOS DE ATRIBUTO DISPONÍVEIS: "
                 + (TOTAL_STAT_POINTS - spent));
 
         for (int i = 0; i < STATS.length; i++) {
@@ -727,19 +1369,48 @@ public class App {
             statIncreaseButtons[i].setEnabled(spent < TOTAL_STAT_POINTS
                     && statValues[i] < MAX_POINTS_PER_STAT);
         }
+        updatePrimaryStatuses();
     }
 
     /** Atualiza contador e habilitação das setas das perícias. */
     private void updateSkillControls() {
         int spent = getSkillPointsSpent();
-        skillPointsLabel.setText("> SKILL POINTS AVAILABLE: "
+        skillPointsLabel.setText("> PONTOS DE PERÍCIA DISPONÍVEIS: "
                 + (TOTAL_SKILL_POINTS - spent));
+        ClassOption selectedClass = (ClassOption) classSelector.getSelectedItem();
+        int selfControlBonus = selectedClass == null
+                ? 0 : selectedClass.selfControlBonus;
 
         for (int i = 0; i < SKILLS.length; i++) {
+            int classBonus = i == SELF_CONTROL_SKILL_INDEX ? selfControlBonus : 0;
+            skillValueLabels[i].setText(
+                    Integer.toString(skillValues[i] + classBonus));
             skillDecreaseButtons[i].setEnabled(skillValues[i] > 0);
             skillIncreaseButtons[i].setEnabled(spent < TOTAL_SKILL_POINTS
                     && skillValues[i] < MAX_POINTS_PER_SKILL);
         }
+        updatePrimaryStatuses();
+    }
+
+    /** Recalcula HP, energia e limite de infecção a partir dos valores atuais. */
+    private void updatePrimaryStatuses() {
+        int resistance = statValues[RESISTANCE_INDEX];
+        int dexterity = statValues[DEXTERITY_INDEX];
+        ClassOption selectedClass = (ClassOption) classSelector.getSelectedItem();
+        int hpBonus = selectedClass == null ? 0 : selectedClass.hpBonus;
+        int energyBonus = selectedClass == null ? 0 : selectedClass.energyBonus;
+        int selfControlBonus = selectedClass == null
+                ? 0 : selectedClass.selfControlBonus;
+        int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
+
+        int hp = 4 + resistance * 2 + hpBonus;
+        int energy = 6 + resistance * 3 + dexterity + energyBonus;
+        int maxInfection = 100 + selfControl * 5 + resistance * 2;
+        // Os cartões têm dimensões fixas. Aumentar HP, energia ou infecção
+        // altera apenas os números exibidos, nunca reduz ou expande a interface.
+        primaryStatusValueLabels[0].setText("HP: " + hp + "/" + hp);
+        primaryStatusValueLabels[1].setText("Energia: " + energy + "/" + energy);
+        primaryStatusValueLabels[2].setText("Infecção: 0/" + maxInfection + "%");
     }
 
     /** Soma os valores dos seis atributos. */
@@ -797,36 +1468,86 @@ public class App {
             invalidAttemptCount++;
             updateValidationDetails(errors);
 
-            // Na segunda tentativa consecutiva, ativa o flash e o salto da janela.
             if (repeatedInvalidAttempt) {
                 startFailureFeedback();
             }
             return;
         }
 
-        // Uma submissão válida encerra a sequência de tentativas inválidas.
         invalidAttemptCount = 0;
         updateValidationDetails(errors);
+        startRpgSession();
+    }
 
-        // Cria um resumo legível com os dados de identidade, atributos e perícias.
-        StringBuilder summary = new StringBuilder();
-        summary.append("SUBJECT: ").append(nameField.getText().trim())
-                .append("\nAGE: ").append(ageField.getText().trim())
-                .append("\n\nATTRIBUTES:\n");
-
-        for (int i = 0; i < STATS.length; i++) {
-            summary.append(STATS[i]).append(": ")
-                    .append(statValues[i]).append('\n');
+    /** Transfere a ficha validada para a tela de jogo, mantida em RpgScreen.java. */
+    private void startRpgSession() {
+        if (rpgStarted) {
+            return;
         }
 
-        summary.append("\nSKILLS:\n");
+        ClassOption selectedClass = (ClassOption) classSelector.getSelectedItem();
+        int resistance = statValues[RESISTANCE_INDEX];
+        int dexterity = statValues[DEXTERITY_INDEX];
+        int selfControlBonus = selectedClass == null ? 0 : selectedClass.selfControlBonus;
+        int hpBonus = selectedClass == null ? 0 : selectedClass.hpBonus;
+        int energyBonus = selectedClass == null ? 0 : selectedClass.energyBonus;
+        int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
+
+        int calculatedMaxHp = 4 + resistance * 2 + hpBonus;
+        int calculatedMaxEnergy = 6 + resistance * 3 + dexterity + energyBonus;
+        int calculatedMaxInfection = 100 + selfControl * 5 + resistance * 2;
+
+        int[] displayedSkillValues = new int[SKILLS.length];
         for (int i = 0; i < SKILLS.length; i++) {
-            summary.append(SKILLS[i]).append(": ")
-                    .append(skillValues[i]).append('\n');
+            displayedSkillValues[i] = skillValues[i]
+                    + (i == SELF_CONTROL_SKILL_INDEX ? selfControlBonus : 0);
         }
 
-        JOptionPane.showMessageDialog(frame, summary.toString(),
-                "TERMINAL // CHARACTER RECORD", JOptionPane.INFORMATION_MESSAGE);
+        String firstCharacteristic =
+                (String) firstCharacteristicSelector.getSelectedItem();
+        String secondCharacteristic =
+                (String) secondCharacteristicSelector.getSelectedItem();
+        String selectedTrauma = (String) traumaSelector.getSelectedItem();
+        boolean hasSecondCharacteristic =
+                !CHARACTERISTIC_CHOICES[0].equals(secondCharacteristic);
+
+        RpgScreen.CharacterSheet character = new RpgScreen.CharacterSheet(
+                nameField.getText().trim(),
+                ageField.getText().trim(),
+                selectedClass == null ? "Sem classe" : selectedClass.name,
+                selectedClass == null ? "" : selectedClass.abilities,
+                STATS,
+                statValues,
+                SKILLS,
+                displayedSkillValues,
+                firstCharacteristic,
+                getCharacteristicDescription(firstCharacteristic),
+                hasSecondCharacteristic ? secondCharacteristic : "",
+                hasSecondCharacteristic
+                        ? getCharacteristicDescription(secondCharacteristic) : "",
+                selectedTrauma,
+                getTraumaDescription(selectedTrauma),
+                calculatedMaxHp,
+                calculatedMaxEnergy,
+                calculatedMaxInfection);
+
+        rpgStarted = true;
+        hideTooltip();
+        if (tooltipMouseListener != null) {
+            Toolkit.getDefaultToolkit().removeAWTEventListener(tooltipMouseListener);
+            tooltipMouseListener = null;
+        }
+        if (tipWindow != null) {
+            tipWindow.dispose();
+            tipWindow = null;
+        }
+
+        frame.setTitle("SYSTEM TERMINAL // RPG");
+        rpgScreen = new RpgScreen(character, this::closeWindow);
+        frame.setContentPane(rpgScreen);
+        frame.revalidate();
+        frame.repaint();
+        requestWindowForeground();
     }
 
     /**
@@ -838,36 +1559,63 @@ public class App {
 
         // Nome não pode ficar vazio.
         if (nameField.getText().trim().isEmpty()) {
-            errors.add("[INPUT] Preencha o nome do personagem.");
+            errors.add("[ENTRADA] Preencha o nome do personagem.");
         }
 
         // Idade precisa existir, ser inteira e ficar entre 20 e 50 anos.
         String ageText = ageField.getText().trim();
         if (ageText.isEmpty()) {
-            errors.add("[INPUT] Preencha a idade do personagem.");
+            errors.add("[ENTRADA] Preencha a idade do personagem.");
         } else {
             try {
                 int age = Integer.parseInt(ageText);
                 if (age < 20 || age > 50) {
-                    errors.add("[RANGE] A idade deve estar entre 20 e 50 anos.");
+                    errors.add("[LIMITE] A idade deve estar entre 20 e 50 anos.");
                 }
             } catch (NumberFormatException exception) {
-                errors.add("[FORMAT] A idade deve ser um número inteiro entre 20 e 50.");
+                errors.add("[FORMATO] A idade deve ser um número inteiro entre 20 e 50.");
             }
         }
 
         // O total de atributos deve chegar exatamente a quinze.
         int statPointsRemaining = TOTAL_STAT_POINTS - getStatPointsSpent();
         if (statPointsRemaining > 0) {
-            errors.add("[ATTRIBUTES] Distribua os " + statPointsRemaining
-                    + " ponto(s) de atributo restante(s).");
+            errors.add("[ATRIBUTOS] Distribua os " + statPointsRemaining
+                    + " pontos de atributo restantes.");
         }
 
         // Os quatro pontos de perícia também precisam ser utilizados por completo.
         int skillPointsRemaining = TOTAL_SKILL_POINTS - getSkillPointsSpent();
         if (skillPointsRemaining > 0) {
-            errors.add("[SKILLS] Distribua os " + skillPointsRemaining
-                    + " ponto(s) de perícia restante(s).");
+            errors.add("[PERÍCIAS] Distribua os " + skillPointsRemaining
+                    + " pontos de perícia restantes.");
+        }
+
+        String firstCharacteristic =
+                (String) firstCharacteristicSelector.getSelectedItem();
+        String secondCharacteristic =
+                (String) secondCharacteristicSelector.getSelectedItem();
+        String selectedTrauma = (String) traumaSelector.getSelectedItem();
+        if (CHARACTERISTIC_CHOICES[0].equals(firstCharacteristic)) {
+            errors.add("[CARACTERÍSTICA] Escolha uma característica.");
+        }
+        if (TRAUMA_CHOICES[0].equals(selectedTrauma)) {
+            errors.add("[TRAUMA] Escolha um trauma.");
+        }
+        if (!CHARACTERISTIC_CHOICES[0].equals(secondCharacteristic)
+                && !selectedTrauma.equals("Condenado")) {
+            errors.add("[CARACTERÍSTICA] Uma segunda característica só pode ser "
+                    + "escolhida com o trauma Condenado.");
+        }
+        if (!CHARACTERISTIC_CHOICES[0].equals(secondCharacteristic)
+                && firstCharacteristic.equals(secondCharacteristic)) {
+            errors.add("[CARACTERÍSTICA] Escolha características diferentes.");
+        }
+        if ("Sono leve".equals(selectedTrauma)
+                && (isSleepCharacteristic(firstCharacteristic)
+                || isSleepCharacteristic(secondCharacteristic))) {
+            errors.add("[INCOMPATIBILIDADE] Sono leve não pode ser combinado com "
+                    + "Sono profundo.");
         }
 
         return errors;
@@ -1087,9 +1835,30 @@ public class App {
     // ------------------------------------------------------------------------
 
     /**
-     * Borda dos campos de nome e idade. Desenha o fundo escuro e um contorno
-     * verde discreto, que fica um pouco mais espesso quando o campo recebe foco.
+     * Borda dos campos de nome e idade. Desenha somente o contorno verde;
+     * o próprio JTextField pinta o fundo e o conteúdo para manter texto e cursor visíveis.
      */
+    /** Impede letras, espaços e símbolos no campo de idade, inclusive ao colar texto. */
+    private static class DigitsOnlyDocumentFilter extends DocumentFilter {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void insertString(FilterBypass bypass, int offset, String text,
+                AttributeSet attributes) throws BadLocationException {
+            if (text == null || text.matches("[0-9]*")) {
+                super.insertString(bypass, offset, text, attributes);
+            }
+        }
+
+        @Override
+        public void replace(FilterBypass bypass, int offset, int length, String text,
+                AttributeSet attributes) throws BadLocationException {
+            if (text == null || text.matches("[0-9]*")) {
+                super.replace(bypass, offset, length, text, attributes);
+            }
+        }
+    }
+
     private static class TerminalFieldBorder extends AbstractBorder {
         private static final long serialVersionUID = 1L;
         private final JTextField field;
@@ -1105,10 +1874,8 @@ public class App {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                     RenderingHints.VALUE_ANTIALIAS_ON);
 
-            // Preenche a área de edição sem usar brilho ou gradiente.
-            g2.setColor(TERMINAL_BLACK);
-            g2.fillRect(x + 1, y + 1, width - 2, height - 2);
-
+            // Não pintar o interior aqui: a borda é renderizada depois do texto
+            // pelo Swing e um preenchimento interno esconderia caracteres e cursor.
             // Destaca o campo ativo com uma linha mais grossa.
             boolean focused = field.hasFocus();
             g2.setStroke(new BasicStroke(focused ? 2.4f : 1.4f));
