@@ -14,6 +14,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
@@ -51,6 +53,7 @@ public final class RpgScreen extends JPanel {
     private static final Color ENERGY_COLOR = new Color(70, 175, 255);
     private static final Color INFECTION_COLOR = new Color(225, 175, 55);
     private static final int MAX_LOG_CHARACTERS = 40_000;
+    private static final float FONT_SCALE = 1.20f;
     private static final DateTimeFormatter TIME_FORMAT =
             DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final Pattern BOLD_MARKUP =
@@ -82,8 +85,38 @@ public final class RpgScreen extends JPanel {
     private boolean documentsChecked;
     private boolean capsuleChecked;
     private boolean cameraChecked;
+    private boolean thirdDuctChecked;
     private GooStage gooStage = GooStage.UNSEEN;
     private int gooAttempt = 0;
+    private int eventsSinceLastTrim;
+
+    private boolean secondDuctChecked;
+    private boolean touchedGoo;
+    private boolean inCombat;
+    /** A ação do jogador terminou; o turno da gosma aguarda o botão PROSSEGUIR. */
+    private boolean enemyTurnPending;
+    private boolean gameOver;
+    private boolean gooEnemyDefeated;
+    private boolean gooAttached;
+    private boolean gooAttachedToFoot;
+    private boolean gooAttachedThisTurn;
+    private boolean gooBonusNextGrab;
+    private boolean defendingThisTurn;
+    private boolean infectionCheckDone;
+    private int infectionGraceDays;
+    private int gooEnemyHp = 14;
+    private int gooDamageSinceAttachment;
+    private int lastDieSides;
+    private int lastDieResult;
+    private boolean persistentRerollAvailable;
+    private boolean lastDieWasAfterSleep;
+    private int breathsUsed;
+    private int efficientStrikeCounter;
+    private CombatMenu combatMenu = CombatMenu.MAIN;
+
+    private enum CombatMenu {
+        MAIN, SPECIAL, INVENTORY
+    }
 
     private enum GooStage {
         UNSEEN,
@@ -244,14 +277,14 @@ public final class RpgScreen extends JPanel {
         header.setOpaque(false);
 
         JLabel title = new JLabel("SYSTEM TERMINAL // RPG SESSION");
-        title.setFont(new Font("Monospaced", Font.BOLD, 23));
+        title.setFont(rpgFont(23, Font.BOLD));
         title.setForeground(TERMINAL_GREEN);
         header.add(title, BorderLayout.WEST);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         actions.setOpaque(false);
         JLabel session = new JLabel("SESSÃO ATIVA");
-        session.setFont(new Font("Monospaced", Font.BOLD, 13));
+        session.setFont(rpgFont(13, Font.BOLD));
         session.setForeground(DIM_GREEN);
         actions.add(session);
 
@@ -323,7 +356,7 @@ public final class RpgScreen extends JPanel {
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         storyScroll.setBorder(BorderFactory.createLineBorder(DIM_GREEN, 1));
         storyScroll.getViewport().setBackground(TERMINAL_BLACK);
-        storyScroll.getVerticalScrollBar().setUnitIncrement(16);
+        styleTerminalScrollBar(storyScroll);
         scenePanel.add(storyScroll, BorderLayout.CENTER);
 
         JPanel choiceArea = new JPanel(new BorderLayout(0, 6));
@@ -344,7 +377,7 @@ public final class RpgScreen extends JPanel {
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         historyScroll.setBorder(BorderFactory.createLineBorder(DIM_GREEN, 1));
         historyScroll.getViewport().setBackground(TERMINAL_BLACK);
-        historyScroll.getVerticalScrollBar().setUnitIncrement(16);
+        styleTerminalScrollBar(historyScroll);
         historyPanel.add(historyScroll, BorderLayout.CENTER);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scenePanel, historyPanel);
@@ -405,9 +438,20 @@ public final class RpgScreen extends JPanel {
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
-        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        styleTerminalScrollBar(scroll);
         panel.add(scroll, BorderLayout.CENTER);
         return panel;
+    }
+
+    private void styleTerminalScrollBar(JScrollPane scroll) {
+        scroll.getVerticalScrollBar().setUI(new TerminalScrollBarUI());
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(12, 60));
+        scroll.getVerticalScrollBar().setBackground(TERMINAL_BLACK);
+        scroll.getHorizontalScrollBar().setUI(new TerminalScrollBarUI());
+        scroll.getHorizontalScrollBar().setUnitIncrement(18);
+        scroll.getHorizontalScrollBar().setPreferredSize(new Dimension(12, 12));
+        scroll.getHorizontalScrollBar().setBackground(TERMINAL_BLACK);
     }
 
     private JTextArea createDynamicTextArea(int rows) {
@@ -416,7 +460,7 @@ public final class RpgScreen extends JPanel {
         area.setFocusable(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
-        area.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        area.setFont(rpgFont(12, Font.PLAIN));
         area.setForeground(DIM_GREEN);
         area.setBackground(TERMINAL_BLACK);
         area.setOpaque(false);
@@ -448,7 +492,7 @@ public final class RpgScreen extends JPanel {
         JLabel title = sectionHeading("> CONDIÇÃO ATUAL");
         card.add(title, BorderLayout.NORTH);
         conditionLabel = new JLabel("ESTÁVEL");
-        conditionLabel.setFont(new Font("Monospaced", Font.BOLD, 13));
+        conditionLabel.setFont(rpgFont(13, Font.BOLD));
         conditionLabel.setForeground(TERMINAL_GREEN);
         card.add(conditionLabel, BorderLayout.CENTER);
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
@@ -466,20 +510,20 @@ public final class RpgScreen extends JPanel {
                 BorderFactory.createEmptyBorder(6, 9, 8, 9)));
 
         String safeContent = content == null ? "" : content;
-        int rows = estimateWrappedRows(safeContent, 42);
+        int rows = estimateWrappedRows(safeContent, 36);
         JTextArea body = new JTextArea(safeContent, rows, 42);
         body.setEditable(false);
         body.setFocusable(false);
         body.setLineWrap(true);
         body.setWrapStyleWord(true);
-        body.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        body.setFont(rpgFont(12, Font.PLAIN));
         body.setForeground(DIM_GREEN);
         body.setBackground(TERMINAL_BLACK);
         body.setOpaque(false);
         body.setBorder(BorderFactory.createEmptyBorder(2, 2, 0, 2));
 
         JButton toggle = new JButton("[-] " + titleText);
-        toggle.setFont(new Font("Monospaced", Font.BOLD, 13));
+        toggle.setFont(rpgFont(13, Font.BOLD));
         toggle.setForeground(TERMINAL_GREEN);
         toggle.setBackground(TERMINAL_BLACK);
         toggle.setHorizontalAlignment(SwingConstants.LEFT);
@@ -535,7 +579,7 @@ public final class RpgScreen extends JPanel {
 
     private JLabel sectionHeading(String text) {
         JLabel label = new JLabel(text);
-        label.setFont(new Font("Monospaced", Font.BOLD, 13));
+        label.setFont(rpgFont(13, Font.BOLD));
         label.setForeground(TERMINAL_GREEN);
         return label;
     }
@@ -555,16 +599,20 @@ public final class RpgScreen extends JPanel {
 
     private JLabel createStatusValueLabel() {
         JLabel label = new JLabel("0 / 0");
-        label.setFont(new Font("Monospaced", Font.BOLD, 13));
+        label.setFont(rpgFont(13, Font.BOLD));
         label.setForeground(TERMINAL_GREEN);
         return label;
     }
 
+    private static Font rpgFont(int baseSize, int style) {
+        return new Font("Monospaced", style, Math.max(1, Math.round(baseSize * FONT_SCALE)));
+    }
+
     private JTextPane createStyledTextPane(int fontSize) {
-        JTextPane pane = new JTextPane();
+        JTextPane pane = new WrappedTextPane();
         pane.setEditable(false);
         pane.setFocusable(false);
-        pane.setFont(new Font("Monospaced", Font.PLAIN, fontSize));
+        pane.setFont(rpgFont(fontSize, Font.PLAIN));
         pane.setForeground(TERMINAL_GREEN);
         pane.setBackground(TERMINAL_BLACK);
         pane.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
@@ -573,7 +621,7 @@ public final class RpgScreen extends JPanel {
 
     private JButton createButton(String text, int fontSize) {
         JButton button = new JButton(text);
-        button.setFont(new Font("Monospaced", Font.BOLD, fontSize));
+        button.setFont(rpgFont(fontSize, Font.BOLD));
         button.setForeground(TERMINAL_GREEN);
         button.setBackground(TERMINAL_BLACK);
         button.setBorder(new LineBorder(TERMINAL_GREEN, 1));
@@ -587,7 +635,12 @@ public final class RpgScreen extends JPanel {
         situationText.setText("Nome: " + character.name
                 + "\nIdade: " + character.age
                 + "\nClasse: " + character.className
-                + "\nLocal: Sala de contenção\nEstado: Acordado / nauseado");
+                + "\nLocal: Sala de contenção"
+                + "\nEstado: " + (gameOver ? "GAME OVER"
+                        : (inCombat ? (enemyTurnPending ? "Aguardando ação da gosma" : "Em combate")
+                        : "Acordado / nauseado"))
+                + (gooAttached ? "\nGosma grudada: " + (gooAttachedToFoot ? "pé" : "mão/braço") : "")
+                + (infectionGraceDays > 0 ? "\nMente resiliente: +" + infectionGraceDays + " dia" : ""));
         situationText.setCaretPosition(0);
     }
 
@@ -664,9 +717,9 @@ public final class RpgScreen extends JPanel {
             StyleConstants.setBold(heading, true);
             StyleConstants.setForeground(heading, TERMINAL_GREEN);
             StyleConstants.setFontFamily(heading, "Monospaced");
-            StyleConstants.setFontSize(heading, 15);
+            StyleConstants.setFontSize(heading, Math.round(15 * FONT_SCALE));
             document.insertString(document.getLength(), title + "\n\n", heading);
-            appendMarkedText(document, body, TERMINAL_GREEN, 14);
+            appendMarkedText(document, body, TERMINAL_GREEN, Math.round(14 * FONT_SCALE));
         } catch (BadLocationException exception) {
             // Uma falha na apresentação do texto não deve interromper a sessão.
         }
@@ -719,13 +772,14 @@ public final class RpgScreen extends JPanel {
             SimpleAttributeSet timestamp = new SimpleAttributeSet();
             StyleConstants.setForeground(timestamp, DIM_GREEN);
             StyleConstants.setFontFamily(timestamp, "Monospaced");
-            StyleConstants.setFontSize(timestamp, 11);
+            StyleConstants.setFontSize(timestamp, Math.round(11 * FONT_SCALE));
             document.insertString(document.getLength(),
                     "[" + LocalTime.now().format(TIME_FORMAT) + "] ", timestamp);
-            appendMarkedText(document, message.trim() + "\n\n", TERMINAL_GREEN, 12);
+            appendMarkedText(document, message.trim() + "\n\n", TERMINAL_GREEN, Math.round(12 * FONT_SCALE));
         } catch (BadLocationException exception) {
             // Se o documento mudar, o próximo evento será registrado normalmente.
         }
+        eventsSinceLastTrim++;
         trimEventLogIfNeeded();
         eventLog.setCaretPosition(document.getLength());
     }
@@ -733,7 +787,7 @@ public final class RpgScreen extends JPanel {
     private void trimEventLogIfNeeded() {
         StyledDocument document = eventLog.getStyledDocument();
         int length = document.getLength();
-        if (length <= MAX_LOG_CHARACTERS) {
+        if (length <= MAX_LOG_CHARACTERS || eventsSinceLastTrim < 5) {
             return;
         }
         int removeCount = length - MAX_LOG_CHARACTERS + 2_000;
@@ -744,6 +798,7 @@ public final class RpgScreen extends JPanel {
                 removeCount = lastBreak + 2;
             }
             document.remove(0, Math.max(1, Math.min(removeCount, document.getLength())));
+            eventsSinceLastTrim = 0;
         } catch (BadLocationException exception) {
             // A limpeza pode ser refeita quando o próximo evento for adicionado.
         }
@@ -752,7 +807,13 @@ public final class RpgScreen extends JPanel {
     private void rebuildRoomOptions() {
         optionsPanel.removeAll();
 
-        if (gooStage == GooStage.ATTACHED_FIRST) {
+        if (gameOver) {
+            optionsPanel.add(createOptionNotice(
+                    "FIM DE SESSÃO // GAME OVER", new Color(255, 120, 120), 2));
+        } else if (inCombat) {
+            rebuildCombatOptions();
+            return;
+        } else if (gooStage == GooStage.ATTACHED_FIRST) {
             addActionOption("RESISTIR!  [3 ENERGIA]", this::resistGooFirstAttempt);
         } else if (gooStage == GooStage.RETRY) {
             addActionOption("TENTAR NOVAMENTE  [5 ENERGIA]", this::resistGooSecondAttempt);
@@ -762,7 +823,11 @@ public final class RpgScreen extends JPanel {
         } else if (gooStage == GooStage.WARNING) {
             addActionOption("TOCAR MESMO ASSIM", this::confirmGooTouch);
             addActionOption("DEIXAR A GOSMA", this::leaveGoo);
-        } else {
+        } else if (secondDuctChecked && !gooEnemyDefeated) {
+            addActionOption("LUTAR", this::startCombat);
+        } else if (gooEnemyDefeated && !thirdDuctChecked) {
+            addActionOption("VERIFICAR O DUTO NOVAMENTE", this::checkDuctsThirdTime);
+        } else if (!gooEnemyDefeated) {
             if (!ductsChecked) {
                 addActionOption("VERIFICAR OS DUTOS", this::checkDucts);
             }
@@ -780,24 +845,125 @@ public final class RpgScreen extends JPanel {
             if (gooStage == GooStage.UNSEEN) {
                 addActionOption("VERIFICAR A GOSMA", this::inspectGoo);
             }
-            if (optionsPanel.getComponentCount() == 0) {
-                JLabel finished = new JLabel("Nenhuma ação nova disponível nesta sala.");
-                finished.setFont(new Font("Monospaced", Font.BOLD, 12));
-                finished.setForeground(DIM_GREEN);
-                optionsPanel.add(finished);
+            if (allInitialInspectionsDone() && !secondDuctChecked) {
+                addActionOption("VERIFICAR OS DUTOS NOVAMENTE", this::checkDuctsAgain);
             }
+            if (optionsPanel.getComponentCount() == 0) {
+                optionsPanel.add(createOptionNotice(
+                        "Nenhuma ação nova disponível nesta sala.", DIM_GREEN, 2));
+            }
+        } else if (thirdDuctChecked) {
+            optionsPanel.add(createOptionNotice(
+                    "O botão foi pressionado. Algo destravou.", TERMINAL_GREEN, 2));
         }
 
         optionsPanel.revalidate();
         optionsPanel.repaint();
     }
 
+    private boolean allInitialInspectionsDone() {
+        return ductsChecked && documentsChecked && capsuleChecked && cameraChecked;
+    }
+
+    private void rebuildCombatOptions() {
+        optionsPanel.removeAll();
+        if (enemyTurnPending) {
+            optionsPanel.add(createOptionNotice(
+                    "TURNO DA GOSMA // HP: " + gooEnemyHp + "/14\n"
+                    + "Sua ação terminou. Clique em PROSSEGUIR para resolver o movimento "
+                    + "da criatura e registrar a rolagem da situação.",
+                    new Color(220, 240, 255), 3));
+            addActionOption("PROSSEGUIR", this::resolveEnemyTurn);
+        } else if (combatMenu == CombatMenu.SPECIAL) {
+            addActionOption("RESPIRAR", this::combatBreathe);
+            addActionOption("SUPER CHUTE  [90% | 8 ENERGIA]", this::combatSuperKick);
+            addActionOption("NADA...", this::combatDoNothing);
+            addActionOption("VOLTAR", () -> {
+                combatMenu = CombatMenu.MAIN;
+                rebuildRoomOptions();
+            });
+        } else if (combatMenu == CombatMenu.INVENTORY) {
+            addInventoryCombatOptions();
+            addActionOption("VOLTAR", () -> {
+                combatMenu = CombatMenu.MAIN;
+                rebuildRoomOptions();
+            });
+        } else {
+            optionsPanel.add(createOptionNotice(
+                    "GOSMA BRANCA // HP: " + gooEnemyHp + "/14",
+                    new Color(220, 240, 255), 2));
+            addActionOption("BATER  [1 ENERGIA]", this::combatBasicAttack);
+            addActionOption("ESPECIAL", () -> {
+                combatMenu = CombatMenu.SPECIAL;
+                setStory("AÇÕES ESPECIAIS", "Você procura uma abertura para usar uma técnica diferente.");
+                rebuildRoomOptions();
+            });
+            addActionOption("USAR ITENS", () -> {
+                combatMenu = CombatMenu.INVENTORY;
+                setStory("INVENTÁRIO", "Você procura algo que possa ser usado durante a luta.");
+                rebuildRoomOptions();
+            });
+            addActionOption("DEFENDER  [+1 ENERGIA]", this::combatDefend);
+            JButton run = createButton("> FUGIR  [BLOQUEADO]", 12);
+            run.setHorizontalAlignment(SwingConstants.LEFT);
+            run.setEnabled(false);
+            run.setToolTipText("A sala está fechada. Não é possível fugir desta luta.");
+            optionsPanel.add(run);
+        }
+        optionsPanel.revalidate();
+        optionsPanel.repaint();
+        updateSituationDisplay();
+    }
+
+    private void addInventoryCombatOptions() {
+        optionsPanel.add(createOptionNotice(
+                "Nenhum item útil para usar nesta luta.", DIM_GREEN, 2));
+    }
+
     private void addActionOption(String label, Runnable action) {
         JButton button = createButton("> " + label, 12);
+        button.setText(wrapButtonHtml("> " + label, 190));
         button.setHorizontalAlignment(SwingConstants.LEFT);
+        button.setVerticalAlignment(SwingConstants.CENTER);
+        button.setPreferredSize(new Dimension(220, 54));
+        button.setMinimumSize(new Dimension(120, 46));
         button.setToolTipText("Selecionar esta ação.");
         button.addActionListener(event -> action.run());
         optionsPanel.add(button);
+    }
+
+    /** Mensagem informativa com quebra de linha para não cortar status ou avisos. */
+    private JTextArea createOptionNotice(String message, Color color, int rows) {
+        int calculatedRows = estimateOptionRows(message);
+        JTextArea notice = new JTextArea(message, Math.max(rows, calculatedRows), 16);
+        notice.setEditable(false);
+        notice.setFocusable(false);
+        notice.setLineWrap(true);
+        notice.setWrapStyleWord(true);
+        notice.setOpaque(false);
+        notice.setForeground(color);
+        notice.setFont(rpgFont(12, Font.BOLD));
+        notice.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
+        return notice;
+    }
+
+    /** Calcula linhas mínimas para mensagens dentro das células de opções. */
+    private int estimateOptionRows(String message) {
+        if (message == null || message.isBlank()) {
+            return 1;
+        }
+        int rows = 0;
+        for (String line : message.split("\\R", -1)) {
+            rows += Math.max(1, (int) Math.ceil(line.length() / 22.0));
+        }
+        return Math.max(1, rows);
+    }
+
+    private String wrapButtonHtml(String text, int width) {
+        String escaped = text.replace("&", "&amp;")
+                .replace("<", "&lt;").replace(">", "&gt;");
+        return "<html><div style='width:" + width + "px; white-space:normal;'>"
+                + escaped + "</div></html>";
     }
 
     private void checkDucts() {
@@ -807,6 +973,7 @@ public final class RpgScreen extends JPanel {
                 + "Você ouve algo se rastejando por lá. Por segurança, prefere se afastar.";
         setStory("DUTO DE VENTILAÇÃO", result);
         addEvent(result);
+        maybeShowDuctPrompt();
         rebuildRoomOptions();
     }
 
@@ -820,6 +987,7 @@ public final class RpgScreen extends JPanel {
                 + "Você acha aquilo meio assustador.";
         setStory("DOCUMENTOS E PESQUISAS", result);
         addEvent(result);
+        maybeShowDuctPrompt();
         rebuildRoomOptions();
     }
 
@@ -845,6 +1013,7 @@ public final class RpgScreen extends JPanel {
         }
         setStory("CÁPSULA DE CONTENÇÃO", result);
         addEvent(result);
+        maybeShowDuctPrompt();
         rebuildRoomOptions();
     }
 
@@ -855,6 +1024,34 @@ public final class RpgScreen extends JPanel {
                 + "um flash na sua cara. Você se sente meio desconfortável com isso. "
                 + "Talvez tenha alguém te assistindo?...";
         setStory("MÁQUINA DE FOTOS", result);
+        addEvent(result);
+        maybeShowDuctPrompt();
+        rebuildRoomOptions();
+    }
+
+    private void maybeShowDuctPrompt() {
+        if (!allInitialInspectionsDone() || secondDuctChecked || inCombat || gameOver
+                || gooStage == GooStage.OFFER || gooStage == GooStage.WARNING
+                || gooStage == GooStage.ATTACHED_FIRST || gooStage == GooStage.RETRY) {
+            return;
+        }
+        String prompt = "Você ouve algo se movendo dentro da ventilação, tem um som gosmento...";
+        if (touchedGoo) {
+            prompt += "\n\nIsso não te dá uma sensação boa.";
+        }
+        setStory("MOVIMENTO NA VENTILAÇÃO", prompt);
+        addEvent(prompt);
+    }
+
+    private void checkDuctsAgain() {
+        if (secondDuctChecked || !allInitialInspectionsDone()) {
+            return;
+        }
+        secondDuctChecked = true;
+        String result = "Você começa a observar e percebe uma gosma maior, totalmente branca, "
+                + "indo em sua direção. Você dá um salto para trás e a gosma segue entrando na sala.";
+        setStory("ALGO SAIU DO DUTO", result);
+        addEvent("AÇÃO // Verificar os dutos novamente.");
         addEvent(result);
         rebuildRoomOptions();
     }
@@ -883,7 +1080,6 @@ public final class RpgScreen extends JPanel {
             addEvent(warning);
             rebuildRoomOptions();
         } else {
-            // Sem pontos em Intuição, o aviso é ignorado e o contato acontece diretamente.
             startGooContact();
         }
     }
@@ -899,10 +1095,12 @@ public final class RpgScreen extends JPanel {
         setStory("AFASTAR-SE DA GOSMA", result);
         addEvent("AÇÃO // Você decidiu não tocar na gosma.");
         addEvent(result);
+        maybeShowDuctPrompt();
         rebuildRoomOptions();
     }
 
     private void startGooContact() {
+        touchedGoo = true;
         gooStage = GooStage.ATTACHED_FIRST;
         gooAttempt = 1;
         String result = "Ao tocar na gosma, ela gruda em sua mão e começa a se espalhar "
@@ -922,21 +1120,10 @@ public final class RpgScreen extends JPanel {
     }
 
     private void performGooResistance(int energyCost, int difficulty, boolean secondAttempt) {
-        if (currentEnergy < energyCost) {
-            String message = "Você não tem energia suficiente para fazer isso. "
-                    + "Energia disponível: " + currentEnergy + "; energia necessária: "
-                    + energyCost + ".";
-            setStory("ENERGIA INSUFICIENTE", message);
-            addEvent(message);
-            rebuildRoomOptions();
+        if (!spendEnergy(energyCost, "resistir à gosma")) {
             return;
         }
-
-        currentEnergy -= energyCost;
-        updateStatusDisplay();
-        addEvent("STATUS // " + energyCost + " de energia gastos na tentativa de resistir.");
-
-        int die = RANDOM.nextInt(20) + 1;
+        int die = rollDie(20);
         int strength = getStatValue("Força");
         int total = die + strength;
         addEvent("ROLAGEM // 1d20 (" + die + ") + Força (" + strength + ") = **"
@@ -966,8 +1153,10 @@ public final class RpgScreen extends JPanel {
                     + "espalhando. Sua infecção aumenta em 30%.",
                     "FALHA // SEGUNDA TENTATIVA");
         } else {
-            currentInfection = clamp(currentInfection + 20, 0, character.maxInfection);
-            updateStatusDisplay();
+            applyInfectionGain(20, "A falha na resistência fez a infecção aumentar em 20%.");
+            if (gameOver) {
+                return;
+            }
             gooStage = GooStage.RETRY;
             String failure = "Você tenta com todo o esforço retirar a gosma de sua mão, "
                     + "mas ela se espalha mais e mais, aumentando sua infecção em 20%.";
@@ -979,13 +1168,614 @@ public final class RpgScreen extends JPanel {
     }
 
     private void finishGooEncounter(int infectionGain, String result, String title) {
-        currentInfection = clamp(currentInfection + infectionGain, 0, character.maxInfection);
-        updateStatusDisplay();
         gooStage = GooStage.RESOLVED;
         setStory(title, result);
         addEvent("INFECÇÃO // +" + infectionGain + ".");
         addEvent(result);
+        applyInfectionGain(infectionGain, null);
+        if (gameOver) {
+            return;
+        }
+        maybeShowDuctPrompt();
         rebuildRoomOptions();
+    }
+
+    private void checkDuctsThirdTime() {
+        if (!gooEnemyDefeated || thirdDuctChecked) {
+            return;
+        }
+        thirdDuctChecked = true;
+        String result = "Após essa luta, você verifica o duto pela terceira vez e, dessa vez, "
+                + "acaba observando um botão. Após esticar seu braço com medo até ele, "
+                + "você o aperta e ouve um click na sala em que está.";
+        setStory("BOTÃO OCULTO", result);
+        addEvent("AÇÃO // Verificar o duto pela terceira vez.");
+        addEvent(result);
+        rebuildRoomOptions();
+    }
+
+    private void startCombat() {
+        inCombat = true;
+        enemyTurnPending = false;
+        combatMenu = CombatMenu.MAIN;
+        gooEnemyHp = 14;
+        breathsUsed = 0;
+        efficientStrikeCounter = 0;
+        gooAttached = false;
+        gooAttachedToFoot = false;
+        gooAttachedThisTurn = false;
+        gooBonusNextGrab = false;
+        defendingThisTurn = false;
+        setStory("COMBATE // GOSMA BRANCA", "A criatura está diante de você. Ela se move de "
+                + "forma irregular, como se estivesse se preparando para atacar.");
+        addEvent("COMBATE // Gosma branca encontrada. HP: 14.");
+        rebuildRoomOptions();
+    }
+
+    private void combatBasicAttack() {
+        boolean efficient = hasCharacteristic("Eficiente");
+        boolean freeStrike = efficient && efficientStrikeCounter >= 2;
+        if (freeStrike) {
+            efficientStrikeCounter = 0;
+            addEvent("CARACTERÍSTICA // Eficiente: este golpe não consome energia.");
+        } else {
+            if (!spendEnergy(1, "bater na gosma")) {
+                return;
+            }
+        }
+
+        int aimRoll = rollDie(20);
+        int aimSkill = getSkillValue("Pontaria");
+        int aim = aimRoll + aimSkill;
+
+        if (aim < 5) {
+            addEvent("TESTE DE ACERTO // 1d20 (" + aimRoll + ") + Pontaria ("
+                    + aimSkill + ") = **" + aim + "**. Mínimo: **5**. Resultado: **ERROU**.");
+            String miss = "Você acaba errando a gosma...";
+            setStory("ATAQUE // ERROU", miss);
+            addEvent(miss);
+            finishPlayerTurn();
+            return;
+        }
+        addEvent("TESTE DE ACERTO // 1d20 (" + aimRoll + ") + Pontaria ("
+                + aimSkill + ") = **" + aim + "**. Mínimo: **5**. Resultado: **ACERTOU**.");
+        if (efficient) {
+            efficientStrikeCounter = freeStrike ? 0 : efficientStrikeCounter + 1;
+        }
+
+        int dieSides = getEquippedWeaponDamageDie();
+        int damageRoll = rollDie(dieSides);
+        int strengthValue = getStatValue("Força");
+        int strengthBonus = getStrengthDamageBonus();
+        int damageBeforeWeakness = Math.max(0, damageRoll + strengthBonus);
+        int damage = applyWeaknessDamagePenalty(damageBeforeWeakness);
+        addDamageCalculationEvent(dieSides, damageRoll, strengthValue, strengthBonus,
+                damageBeforeWeakness, damage);
+        gooEnemyHp = Math.max(0, gooEnemyHp - damage);
+        if (gooAttached) {
+            gooDamageSinceAttachment += damage;
+        }
+        String dialogue;
+        if ("Guarda".equalsIgnoreCase(character.className)) {
+            dialogue = "Você bate seu bastão com tudo contra a gosma, e por sorte ele parece "
+                    + "ser bem efetivo contra ela.";
+        } else if ("Cientista".equalsIgnoreCase(character.className)) {
+            dialogue = "Você soca a gosma, mesmo sabendo que essa é a pior opção possível. "
+                    + "Por sorte, ela não gruda em você e se afasta com o golpe.";
+        } else {
+            dialogue = "Você acerta a gosma com seu canivete, e ele só passa direto por ela, "
+                    + "mas parece ter tido algum tipo de efeito nela mesmo assim.";
+        }
+        setStory("ATAQUE // ACERTOU", dialogue + "\n\nDano causado: **" + damage
+                + "**. HP da gosma: **" + gooEnemyHp + "/14**.");
+        addEvent(dialogue);
+        addEvent("COMBATE // Dano causado: " + damage + ". Gosma: " + gooEnemyHp + "/14 HP.");
+        checkAttachedGooRelease();
+        finishPlayerTurn();
+    }
+
+    private int getEquippedWeaponDamageDie() {
+        if (inventory.getOrDefault("Bastão de choque", 0) > 0) {
+            return 10;
+        }
+        if (inventory.getOrDefault("Canivete", 0) > 0) {
+            return 6;
+        }
+        return 4;
+    }
+
+    private int getStrengthDamageBonus() {
+        return getStatValue("Força") - 3;
+    }
+
+    /**
+     * Explica o dano em partes para deixar claro que o modificador de Força
+     * não é uma segunda aplicação do trauma Condenado. rollDie já devolve
+     * o resultado do dado depois da penalidade de Condenado.
+     */
+    private void addDamageCalculationEvent(int dieSides, int adjustedDieResult,
+            int strengthValue, int strengthBonus, int beforeWeakness, int finalDamage) {
+        StringBuilder calculation = new StringBuilder();
+        calculation.append("DANO // 1d").append(dieSides)
+                .append(" após Condenado: ").append(adjustedDieResult)
+                .append(" + Força (").append(strengthValue).append(" - 3 = ")
+                .append(formatSigned(strengthBonus)).append(") = ")
+                .append(beforeWeakness);
+        if (hasTrauma("Fraqueza")) {
+            calculation.append("; Fraqueza reduz 1/3: ").append(finalDamage);
+        }
+        calculation.append(" de dano final.");
+        addEvent(calculation.toString());
+    }
+
+    private String formatSigned(int value) {
+        return value > 0 ? "+" + value : Integer.toString(value);
+    }
+
+    private int applyWeaknessDamagePenalty(int damage) {
+        if (hasTrauma("Fraqueza")) {
+            return Math.max(0, (int) Math.floor(damage * (2.0 / 3.0)));
+        }
+        return damage;
+    }
+
+    private void combatBreathe() {
+        if (breathsUsed >= 3) {
+            showCombatNotice("LIMITE ATINGIDO", "Você já usou Respirar três vezes nesta luta.");
+            return;
+        }
+        if (currentHp * 2 < character.maxHp) {
+            showCombatNotice("HP INSUFICIENTE", "Você não consegue usar Respirar com menos de 50% de HP.");
+            return;
+        }
+        breathsUsed++;
+        int die = rollDie(2);
+        int medicine = getSkillValue("Medicina");
+        int recovery = Math.max(0, die + medicine);
+        currentEnergy = clamp(currentEnergy + recovery, 0, character.maxEnergy);
+        updateStatusDisplay();
+        String result = "Você respira fundo e tenta recuperar o fôlego. Energia recuperada: **"
+                + recovery + "** (1d2 + Medicina). Usos nesta luta: " + breathsUsed + "/3.";
+        setStory("ESPECIAL // RESPIRAR", result);
+        addEvent("COMBATE // Respirar: 1d2 (" + die + ") + Medicina (" + medicine
+                + ") = " + recovery + " de energia.");
+        finishPlayerTurn();
+    }
+
+    private void combatSuperKick() {
+        if (!spendEnergy(8, "usar Super chute")) {
+            return;
+        }
+        if (!rollPercentage(90, "Super chute")) {
+            gooAttached = true;
+            gooAttachedToFoot = true;
+            gooAttachedThisTurn = true;
+            gooDamageSinceAttachment = 0;
+            String result = "Você tenta acertar um super chute, mas calcula mal o movimento. "
+                    + "A gosma se lança e gruda no seu pé!";
+            setStory("ESPECIAL // FALHA CRÍTICA", result);
+            addEvent("COMBATE // Super chute falhou; a gosma grudou no pé do jogador.");
+            finishPlayerTurn();
+            return;
+        }
+
+        int die = rollDie(12);
+        int strengthValue = getStatValue("Força");
+        int bonus = getStrengthDamageBonus();
+        int damageBeforeWeakness = Math.max(0, die + bonus);
+        int damage = applyWeaknessDamagePenalty(damageBeforeWeakness);
+        addDamageCalculationEvent(12, die, strengthValue, bonus,
+                damageBeforeWeakness, damage);
+        gooEnemyHp = Math.max(0, gooEnemyHp - damage);
+        if (gooAttached) {
+            gooDamageSinceAttachment += damage;
+        }
+        String result = "Você concentra força no corpo e acerta um super chute contra a gosma! "
+                + "Dano causado: **" + damage + "**. HP da gosma: **" + gooEnemyHp + "/14**.";
+        setStory("ESPECIAL // SUPER CHUTE", result);
+        addEvent("COMBATE // Super chute: 1d12 (" + die + ") + Força (" + bonus
+                + ") = " + damage + " de dano.");
+        checkAttachedGooRelease();
+        finishPlayerTurn();
+    }
+
+    private void combatDoNothing() {
+        setStory("ESPECIAL // NADA...", "Você ainda pode aprender algo valioso no futuro para usar... "
+                + "se você sobreviver, obviamente.");
+        addEvent("COMBATE // Você decidiu não usar uma habilidade especial.");
+        combatMenu = CombatMenu.SPECIAL;
+        rebuildRoomOptions();
+    }
+
+    private void combatDefend() {
+        currentEnergy = clamp(currentEnergy + 1, 0, character.maxEnergy);
+        defendingThisTurn = true;
+        updateStatusDisplay();
+        setStory("DEFESA", "Você se protege, reduzindo em 50% o próximo dano e a próxima infecção "
+                + "que receber nesta rodada. Recupera **1 de energia**.");
+        addEvent("COMBATE // Defesa: redução de 50% e +1 de energia.");
+        finishPlayerTurn();
+    }
+
+    private void finishPlayerTurn() {
+        updateStatusDisplay();
+        if (currentEnergy <= 0) {
+            triggerEnergyGameOver();
+            return;
+        }
+        if (currentInfection >= character.maxInfection) {
+            triggerInfectionGameOver();
+            return;
+        }
+        if (gooEnemyHp <= 0) {
+            defeatGooEnemy();
+            return;
+        }
+
+        // Não resolve a ação da criatura automaticamente: o jogador confirma
+        // quando estiver pronto para ver a rolagem e o resultado do turno dela.
+        enemyTurnPending = true;
+        combatMenu = CombatMenu.MAIN;
+        addEvent("COMBATE // Sua ação terminou. Aguardando PROSSEGUIR para o turno da gosma.");
+        updateSituationDisplay();
+        rebuildRoomOptions();
+    }
+
+    private void resolveEnemyTurn() {
+        if (!inCombat || gameOver || !enemyTurnPending) {
+            return;
+        }
+        enemyTurnPending = false;
+        addEvent("COMBATE // PROSSEGUIR: resolvendo a ação da gosma.");
+        enemyTurn();
+        if (gameOver) {
+            return;
+        }
+        if (gooEnemyHp <= 0) {
+            defeatGooEnemy();
+            return;
+        }
+        combatMenu = CombatMenu.MAIN;
+        updateSituationDisplay();
+        rebuildRoomOptions();
+    }
+
+    private void enemyTurn() {
+        if (!inCombat || gameOver || gooEnemyHp <= 0) {
+            defendingThisTurn = false;
+            return;
+        }
+
+        if (gooAttached) {
+            if (gooAttachedThisTurn) {
+                gooAttachedThisTurn = false;
+                defendingThisTurn = false;
+                String result = "A gosma continua grudada no seu "
+                        + (gooAttachedToFoot ? "pé" : "braço")
+                        + ", mas ainda não consegue se espalhar mais neste turno.";
+                setStory("INIMIGO // GOSMA GRUDADA", result);
+                addEvent(result);
+                return;
+            }
+            int infection = defendingThisTurn ? 5 : 10;
+            applyInfectionGain(infection,
+                    "A gosma continua grudada em você e se espalha pelo corpo.");
+            addEvent("INFECÇÃO // +" + infection + (defendingThisTurn
+                    ? " (reduzida pela defesa)." : " pela gosma grudada."));
+            defendingThisTurn = false;
+            if (gameOver) {
+                return;
+            }
+            checkAttachedGooRelease();
+            return;
+        }
+
+        if (gooBonusNextGrab) {
+            addEvent("SITUAÇÃO // A gosma preparou o avanço no turno anterior; agora usa GRUDAR.");
+            enemyGrab();
+            defendingThisTurn = false;
+            return;
+        }
+
+        // A criatura escolhe seu movimento em uma rolagem de situação própria.
+        // Condenado afeta o personagem, não os resultados da criatura.
+        int situationRoll = RANDOM.nextInt(3) + 1;
+        String[] moveNames = {"GRUDAR", "BALANÇAR", "RECUAR"};
+        addEvent("SITUAÇÃO // 1d3 da gosma = " + situationRoll
+                + " — movimento: " + moveNames[situationRoll - 1] + ".");
+        int move = situationRoll - 1;
+        if (move == 0) {
+            enemyGrab();
+        } else if (move == 1) {
+            gooBonusNextGrab = true;
+            String result = "A gosma fica balançando, se preparando para se jogar contra você. "
+                    + "O próximo movimento de agarrar terá +2 de bônus.";
+            setStory("INIMIGO // BALANÇAR", result);
+            addEvent("INIMIGO // A gosma balança e prepara um avanço (+2 no próximo agarrão).");
+        } else {
+            gooEnemyHp = Math.min(14, gooEnemyHp + 2);
+            String result = "A gosma recua por um instante, se recompondo. Ela recupera **2 HP**.";
+            setStory("INIMIGO // RECUAR", result);
+            addEvent("INIMIGO // A gosma recuou e recuperou 2 HP. HP atual: " + gooEnemyHp + "/14.");
+        }
+        if (!gooAttached) {
+            defendingThisTurn = false;
+        }
+    }
+
+    private void enemyGrab() {
+        int dexterity = getStatValue("Destreza");
+        int acrobatics = getSkillValue("Acrobacia");
+        int die = rollDie(20);
+        int total = die + dexterity + acrobatics;
+        int difficulty = 12;
+        // O balanço anterior concede +2 à gosma, tornando a esquiva mais difícil.
+        if (gooBonusNextGrab) {
+            difficulty += 2;
+            gooBonusNextGrab = false;
+        }
+        addEvent("TESTE DE ESQUIVA // 1d20 (" + die + ") + Destreza (" + dexterity
+                + ") + Acrobacia (" + acrobatics + ") = **" + total
+                + "**. Necessário: **" + difficulty + "**.");
+        if (total >= difficulty) {
+            String result = "A gosma se lança em sua direção, mas você consegue se esquivar no último instante.";
+            setStory("INIMIGO // GRUDAR", result);
+            addEvent(result);
+        } else {
+            gooAttached = true;
+            gooAttachedToFoot = false;
+            gooAttachedThisTurn = false;
+            gooDamageSinceAttachment = 0;
+            String location = "mão";
+            String result = "A gosma se lança contra você e consegue grudar em sua " + location
+                    + ". Ela começa a se espalhar rapidamente!";
+            setStory("INIMIGO // GRUDAR", result);
+            addEvent(result);
+        }
+    }
+
+    private void checkAttachedGooRelease() {
+        if (!gooAttached) {
+            return;
+        }
+        if (gooDamageSinceAttachment >= 5) {
+            gooAttached = false;
+            gooAttachedThisTurn = false;
+            defendingThisTurn = false;
+            String location = gooAttachedToFoot ? "pé" : "braço";
+            gooAttachedToFoot = false;
+            String result = "Depois de causar 5 ou mais de dano à gosma, ela finalmente se solta do seu "
+                    + location + " e cai no chão.";
+            setStory("A GOSMA SE SOLTOU", result);
+            addEvent("COMBATE // A gosma foi removida após sofrer 5 de dano.");
+        }
+    }
+
+    private void defeatGooEnemy() {
+        inCombat = false;
+        enemyTurnPending = false;
+        gooEnemyDefeated = true;
+        gooAttached = false;
+        gooAttachedToFoot = false;
+        gooAttachedThisTurn = false;
+        String result = "A gosma perde a forma e simplesmente se dissolve no chão, deixando "
+                + "apenas uma mancha branca e viscosa.";
+        setStory("COMBATE // VITÓRIA", result);
+        addEvent("COMBATE // Gosma derrotada. A criatura se dissolveu no chão.");
+        rebuildRoomOptions();
+    }
+
+    private void showCombatNotice(String title, String message) {
+        setStory(title, message);
+        addEvent(message);
+        rebuildRoomOptions();
+    }
+
+    private boolean spendEnergy(int amount, String reason) {
+        if (currentEnergy < amount) {
+            String message = "Você não tem energia suficiente para " + reason + ". "
+                    + "Energia disponível: " + currentEnergy + "; necessária: " + amount + ".";
+            setStory("ENERGIA INSUFICIENTE", message);
+            addEvent(message);
+            if (inCombat && currentEnergy <= 0) {
+                triggerEnergyGameOver();
+            } else {
+                rebuildRoomOptions();
+            }
+            return false;
+        }
+        currentEnergy -= amount;
+        updateStatusDisplay();
+        addEvent("STATUS // -" + amount + " de energia: " + reason + ".");
+        if (inCombat && currentEnergy <= 0) {
+            triggerEnergyGameOver();
+            return false;
+        }
+        return true;
+    }
+
+    private int rollDie(int sides) {
+        int safeSides = Math.max(1, sides);
+        int raw = RANDOM.nextInt(safeSides) + 1;
+        int modifier = getCondenadoPenalty(safeSides);
+        int total = raw + modifier;
+        lastDieSides = safeSides;
+        lastDieResult = total;
+        if (persistentRerollAvailable) {
+            lastDieWasAfterSleep = true;
+        }
+        String penalty = modifier == 0 ? ""
+                : " " + modifier + " (Condenado; "
+                + (safeSides >= 20 ? "d20 ou maior" : "dado menor que d20")
+                + ") = " + total;
+        addEvent("DADO // 1d" + safeSides + " = " + raw + penalty + ".");
+        return total;
+    }
+
+    /** Penalidade do trauma conforme o tamanho do dado utilizado. */
+    private int getCondenadoPenalty(int sides) {
+        if (!hasTrauma("Condenado")) {
+            return 0;
+        }
+        return sides >= 20 ? -2 : -1;
+    }
+
+    /** Teste percentual direto; não é tratado nem exibido como uma rolagem de d100. */
+    private boolean rollPercentage(int chancePercent, String actionName) {
+        int chance = clamp(chancePercent, 0, 100);
+        boolean success = RANDOM.nextDouble() * 100.0 < chance;
+        addEvent("CHANCE // " + actionName + ": " + chance + "% — "
+                + (success ? "SUCESSO" : "FALHA") + ".");
+        return success;
+    }
+
+    private boolean hasCharacteristic(String name) {
+        return name.equalsIgnoreCase(character.firstCharacteristic)
+                || name.equalsIgnoreCase(character.secondCharacteristic);
+    }
+
+    private boolean hasTrauma(String name) {
+        return name.equalsIgnoreCase(character.trauma);
+    }
+
+    private void applyInfectionGain(int amount, String reason) {
+        if (amount <= 0 || gameOver) {
+            return;
+        }
+        int before = currentInfection;
+        currentInfection = clamp(currentInfection + amount, 0, character.maxInfection);
+        updateStatusDisplay();
+        if (reason != null && !reason.isBlank()) {
+            addEvent(reason);
+        }
+        if (!infectionCheckDone && before == 0 && currentInfection > 0) {
+            infectionCheckDone = true;
+            if (hasCharacteristic("Mente resiliente")) {
+                int die = rollDie(20);
+                int selfControl = getSkillValue("Autocontrole");
+                int total = die + selfControl;
+                if (total > 15) {
+                    infectionGraceDays = 1;
+                    addEvent("CARACTERÍSTICA // Mente resiliente: 1d20 (" + die
+                            + ") + Autocontrole (" + selfControl + ") = " + total
+                            + ". Você ganhou 1 dia antes da progressão da infecção.");
+                } else {
+                    addEvent("CARACTERÍSTICA // Mente resiliente: teste falhou (" + total
+                            + "). Você não ganhou um dia extra.");
+                }
+            }
+        }
+        if (currentInfection >= character.maxInfection) {
+            triggerInfectionGameOver();
+        }
+    }
+
+    private void triggerEnergyGameOver() {
+        if (gameOver) {
+            return;
+        }
+        gameOver = true;
+        inCombat = false;
+        enemyTurnPending = false;
+        String text = "Você desmaia no chão... Ao acordar após 2... 5...? Você nem sabe "
+                + "quantas horas se passaram, mas seu corpo está diferente. Sua cabeça está "
+                + "doendo, seu corpo está totalmente peludo e gosmento. É nojento. Você tenta "
+                + "retirar a gosma, mas ela parece ser sua pele... e sua mente parece se recusar "
+                + "a seguir com essa opção... Lentamente, seus pensamentos vão se esvaindo da "
+                + "sua cabeça, até você ficar em um ponto onde a única coisa que resta é existir "
+                + "até achar um humano e infectá-lo... **GAME OVER.**";
+        setStory("GAME OVER // EXAUSTÃO", text);
+        addEvent("GAME OVER // A energia acabou durante a luta.");
+        rebuildRoomOptions();
+    }
+
+    private void triggerInfectionGameOver() {
+        if (gameOver) {
+            return;
+        }
+        gameOver = true;
+        inCombat = false;
+        enemyTurnPending = false;
+        String text = "A Gosma cobre todo seu corpo. Você sente sua pele formigar, sua visão "
+                + "fica preta e você cai no chão. Ao conseguir abrir os olhos, percebe que seu "
+                + "corpo está totalmente coberto pela gosma. Ao tentar removê-la, sente como se "
+                + "estivesse tentando arrancar a própria pele. Uma voz estranha ecoa pela sua "
+                + "cabeça; ela é bem animalesca, como se houvesse outra consciência junto com "
+                + "você. As palavras que ela fala são: **\"Se deixe ser feliz, se liberte das "
+                + "amarras de sua antiga raça, e juntos... podemos ser algo mais feliz...\"**\n\n"
+                + "Por um momento sua cabeça se recusa a acreditar, mas na situação atual você "
+                + "não tem muita opção. Quanto mais tempo passa nesse novo corpo, mais seus "
+                + "pensamentos se dissipam no ar... até a última coisa que gostaria de fazer "
+                + "seja dormir... **GAME OVER.**";
+        setStory("GAME OVER // INFECÇÃO MÁXIMA", text);
+        addEvent("GAME OVER // A infecção chegou ao limite.");
+        rebuildRoomOptions();
+    }
+
+    /** Efeitos de descanso prontos para quando a exploração ganhar uma ação de dormir. */
+    public void applySleepRecovery(int baseHpRecovery, int baseEnergyRecovery) {
+        int hpRecovery = Math.max(0, baseHpRecovery);
+        int energyRecovery = Math.max(0, baseEnergyRecovery);
+        if (hasCharacteristic("Sono profundo")) {
+            hpRecovery = (int) Math.round(hpRecovery * 1.5);
+            energyRecovery *= 2;
+        }
+        if (hasTrauma("Sono leve")) {
+            hpRecovery /= 2;
+            energyRecovery /= 2;
+        }
+        changeStatus(hpRecovery, energyRecovery, 0,
+                "DESCANSO // Recuperou " + hpRecovery + " HP e " + energyRecovery + " de energia.");
+        if (hasCharacteristic("Persistente")) {
+            persistentRerollAvailable = true;
+            lastDieWasAfterSleep = false;
+            addEvent("CARACTERÍSTICA // Persistente: você poderá repetir um dado depois de realizar uma nova rolagem.");
+        }
+    }
+
+    /** Repetição opcional do último dado concedida por Persistente após um descanso. */
+    public int rerollLastDieAfterSleep() {
+        if (!persistentRerollAvailable || !lastDieWasAfterSleep || lastDieSides <= 0) {
+            return lastDieResult;
+        }
+        persistentRerollAvailable = false;
+        lastDieWasAfterSleep = false;
+        int result = rollDie(lastDieSides);
+        persistentRerollAvailable = false;
+        addEvent("CARACTERÍSTICA // Persistente: o dado foi repetido e resultou em " + result + ".");
+        return result;
+    }
+
+    /** Chamado pelo relógio/ciclo diário quando a campanha implementar passagem de dias. */
+    public void advanceDay() {
+        if (currentInfection <= 0 || gameOver) {
+            return;
+        }
+        if (infectionGraceDays > 0) {
+            infectionGraceDays--;
+        }
+        if (hasCharacteristic("Mente resiliente")) {
+            int die = rollDie(20);
+            int selfControl = getSkillValue("Autocontrole");
+            int total = die + selfControl;
+            if (total > 15) {
+                infectionGraceDays = 1;
+                addEvent("CARACTERÍSTICA // Mente resiliente: novo teste diário "
+                        + "(" + total + "). Você ganhou mais 1 dia.");
+            } else {
+                addEvent("CARACTERÍSTICA // Mente resiliente: teste diário falhou (" + total + ").");
+            }
+        }
+        updateSituationDisplay();
+    }
+
+    /** Impede que um golpe finalize um personagem humano quando o trauma Coração mole está ativo. */
+    public boolean canDeliverLethalBlow(boolean targetIsHuman) {
+        if (targetIsHuman && hasTrauma("Coração mole")) {
+            addEvent("TRAUMA // Coração mole impediu você de finalizar a vida de alguém humano.");
+            return false;
+        }
+        return true;
     }
 
     private int getStatValue(String statName) {
@@ -1016,10 +1806,15 @@ public final class RpgScreen extends JPanel {
         }
         currentHp = clamp(currentHp + hpDelta, 0, character.maxHp);
         currentEnergy = clamp(currentEnergy + energyDelta, 0, character.maxEnergy);
-        currentInfection = clamp(currentInfection + infectionDelta, 0, character.maxInfection);
         updateStatusDisplay();
         if (eventMessage != null && !eventMessage.trim().isEmpty()) {
             addEvent(eventMessage);
+        }
+        if (infectionDelta > 0) {
+            applyInfectionGain(infectionDelta, null);
+        } else if (infectionDelta < 0) {
+            currentInfection = clamp(currentInfection + infectionDelta, 0, character.maxInfection);
+            updateStatusDisplay();
         }
     }
 
@@ -1039,6 +1834,16 @@ public final class RpgScreen extends JPanel {
         return Math.max(minimum, Math.min(maximum, value));
     }
 
+    /** JTextPane que sempre acompanha a largura da viewport e quebra linhas. */
+    private static final class WrappedTextPane extends JTextPane {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+    }
+
     private static final class TerminalPanel extends JPanel {
         private static final long serialVersionUID = 1L;
         private final String header;
@@ -1056,7 +1861,7 @@ public final class RpgScreen extends JPanel {
             Graphics2D g = (Graphics2D) graphics.create();
             g.setColor(TERMINAL_GREEN);
             g.drawRect(1, 1, getWidth() - 3, getHeight() - 3);
-            g.setFont(new Font("Monospaced", Font.BOLD, 13));
+            g.setFont(rpgFont(13, Font.BOLD));
             g.drawString(header, 20, 34);
             g.drawLine(18, 45, getWidth() - 19, 45);
             g.dispose();

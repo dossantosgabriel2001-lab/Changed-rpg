@@ -112,7 +112,7 @@ public class App {
     private static final String[] SKILLS = {
         "Atletismo", "Acrobacia", "Furtividade", "Religião", "Adestrar",
         "Intuição", "Medicina", "Percepção", "Atuação", "Persuasão",
-        "Autocontrole"
+        "Autocontrole", "Pontaria"
     };
 
     private static final ClassOption[] CLASSES = {
@@ -156,7 +156,8 @@ public class App {
         "Ajuda a ver melhor as coisas ou achar utilitários melhores.",
         "Ajuda a fingir ser algo ou atuar como outra pessoa.",
         "Ajuda a enganar pessoas ou fazer elas mudarem de opinião.",
-        "Ajuda a resistir contra a infecção."
+        "Ajuda a resistir contra a infecção.",
+        "Ajuda a atirar e acertar coisas."
     };
 
     /** Cor principal da interface: todos os textos usam o mesmo verde-claro. */
@@ -393,11 +394,9 @@ public class App {
         }
     }
 
-    /** Constrói a janela principal com as três seções visíveis lado a lado. */
+    /** Inicializa a janela e oferece a ficha salva antes de abrir o criador. */
     private void showWindow() {
-        // Define as dimensões e o comportamento da janela principal.
-        frame = new JFrame("TERMINAL DO SISTEMA // CRIAÇÃO DE PERSONAGEM");
-        // Sem decoração para que a sessão ocupe a tela inteira desde a abertura.
+        frame = new JFrame("SYSTEM TERMINAL // CHARACTER SETUP");
         frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.setResizable(false);
@@ -408,10 +407,150 @@ public class App {
             }
         });
 
-        terminalBackgroundPanel = new TerminalBackgroundPanel(
-                new BorderLayout(0, 12));
-        terminalBackgroundPanel.setBorder(
-                BorderFactory.createEmptyBorder(10, 14, 14, 14));
+        Rectangle screenBounds = frame.getGraphicsConfiguration().getBounds();
+        frame.setBounds(screenBounds);
+
+        RpgScreen.CharacterSheet savedCharacter = CharacterSave.load();
+        if (savedCharacter != null) {
+            showSavedCharacterMenu(savedCharacter);
+        } else {
+            showCharacterCreator();
+        }
+
+        frame.setVisible(true);
+        requestWindowForeground();
+        if (savedCharacter == null) {
+            SwingUtilities.invokeLater(() -> {
+                if (nameField.isShowing() && nameField.isEnabled()) {
+                    nameField.requestFocusInWindow();
+                }
+            });
+        }
+    }
+
+    /** Mostra a ficha anterior e a opção explícita de apagá-la para criar outra. */
+    private void showSavedCharacterMenu(RpgScreen.CharacterSheet savedCharacter) {
+        TerminalBackgroundPanel root = new TerminalBackgroundPanel(new BorderLayout(0, 24));
+        root.setBorder(BorderFactory.createEmptyBorder(42, 54, 42, 54));
+
+        OutlinedLabel title = new OutlinedLabel("SYSTEM TERMINAL // FICHA ENCONTRADA",
+                SwingConstants.CENTER);
+        title.setFont(new Font("Monospaced", Font.BOLD, 29));
+        title.setForeground(TERMINAL_GREEN);
+        root.add(title, BorderLayout.NORTH);
+
+        JPanel choices = new JPanel(new java.awt.GridLayout(1, 2, 24, 0));
+        choices.setOpaque(false);
+        choices.add(createSavedCharacterCard(savedCharacter));
+        choices.add(createNewCharacterCard());
+        root.add(choices, BorderLayout.CENTER);
+
+        JButton exit = new RoundedButton("> FECHAR PROGRAMA");
+        exit.setFont(new Font("Monospaced", Font.BOLD, 17));
+        exit.setForeground(TERMINAL_GREEN);
+        exit.setPreferredSize(new Dimension(260, 48));
+        exit.addActionListener(event -> closeWindow());
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        footer.setOpaque(false);
+        footer.add(exit);
+        root.add(footer, BorderLayout.SOUTH);
+
+        frame.setTitle("SYSTEM TERMINAL // FICHA SALVA");
+        frame.setContentPane(root);
+        frame.revalidate();
+        frame.repaint();
+    }
+
+    private JPanel createSavedCharacterCard(RpgScreen.CharacterSheet saved) {
+        TerminalPanel card = new TerminalPanel("FICHA ANTERIOR // CONTINUAR");
+        card.setBorder(BorderFactory.createEmptyBorder(66, 34, 30, 34));
+        card.setLayout(new BorderLayout(0, 18));
+
+        String summary = "NOME: " + saved.name
+                + "\nIDADE: " + saved.age
+                + "\nCLASSE: " + saved.className
+                + "\n\nHP MÁXIMO: " + saved.maxHp
+                + "\nENERGIA MÁXIMA: " + saved.maxEnergy
+                + "\nLIMITE DE INFECÇÃO: " + saved.maxInfection
+                + "\n\nCARACTERÍSTICA: " + saved.firstCharacteristic
+                + (saved.secondCharacteristic.isBlank() ? "" : " / " + saved.secondCharacteristic)
+                + "\nTRAUMA: " + saved.trauma
+                + "\n\nOBSERVAÇÃO: o salvamento atual guarda a ficha. "
+                + "O progresso da sala, inventário e histórico ainda não é restaurado; "
+                + "ao usar esta ficha, uma nova sessão começa do início.";
+        JTextArea text = new JTextArea(summary);
+        text.setEditable(false);
+        text.setFocusable(false);
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setOpaque(false);
+        text.setForeground(TERMINAL_GREEN);
+        text.setFont(new Font("Monospaced", Font.PLAIN, 19));
+        text.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        card.add(text, BorderLayout.CENTER);
+
+        JButton continueButton = new RoundedButton("> CONTINUAR COM ESTA FICHA");
+        continueButton.setFont(new Font("Monospaced", Font.BOLD, 19));
+        continueButton.setForeground(TERMINAL_GREEN);
+        continueButton.setPreferredSize(new Dimension(440, 58));
+        continueButton.addActionListener(event -> launchRpgSession(saved));
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        actions.setOpaque(false);
+        actions.add(continueButton);
+        card.add(actions, BorderLayout.SOUTH);
+        return card;
+    }
+
+    private JPanel createNewCharacterCard() {
+        TerminalPanel card = new TerminalPanel("NOVA FICHA // SUBSTITUIR SALVAMENTO");
+        card.setBorder(BorderFactory.createEmptyBorder(66, 34, 30, 34));
+        card.setLayout(new BorderLayout(0, 18));
+
+        JTextArea warning = new JTextArea(
+                "Criar um novo personagem\n\n"
+                + "Isso vai apagar o seu personagem antigo!!!\n\n"
+                + "A ficha salva será removida e substituída pela nova ficha "
+                + "quando você concluir a criação.");
+        warning.setEditable(false);
+        warning.setFocusable(false);
+        warning.setLineWrap(true);
+        warning.setWrapStyleWord(true);
+        warning.setOpaque(false);
+        warning.setForeground(new Color(255, 175, 145));
+        warning.setFont(new Font("Monospaced", Font.BOLD, 19));
+        warning.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        card.add(warning, BorderLayout.CENTER);
+
+        JButton createButton = new RoundedButton("> CRIAR UM NOVO PERSONAGEM");
+        createButton.setFont(new Font("Monospaced", Font.BOLD, 19));
+        createButton.setForeground(new Color(255, 175, 145));
+        createButton.setPreferredSize(new Dimension(440, 58));
+        createButton.addActionListener(event -> {
+            int choice = JOptionPane.showConfirmDialog(frame,
+                    "Isso vai apagar a ficha antiga. Deseja continuar?",
+                    "CONFIRMAR EXCLUSÃO", JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE);
+            if (choice == JOptionPane.YES_OPTION) {
+                if (!CharacterSave.deleteSave() && CharacterSave.hasSave()) {
+                    JOptionPane.showMessageDialog(frame,
+                            "Não foi possível apagar a ficha antiga.",
+                            "ERRO AO APAGAR", JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                showCharacterCreator();
+            }
+        });
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        actions.setOpaque(false);
+        actions.add(createButton);
+        card.add(actions, BorderLayout.SOUTH);
+        return card;
+    }
+
+    /** Monta a tela original de criação sem misturar seus componentes com a tela do RPG. */
+    private void showCharacterCreator() {
+        terminalBackgroundPanel = new TerminalBackgroundPanel(new BorderLayout(0, 12));
+        terminalBackgroundPanel.setBorder(BorderFactory.createEmptyBorder(10, 14, 14, 14));
 
         JPanel sections = new JPanel(new java.awt.GridLayout(1, 3, 14, 0));
         sections.setOpaque(false);
@@ -425,41 +564,46 @@ public class App {
         continueButton.setForeground(TERMINAL_GREEN);
         continueButton.setPreferredSize(new Dimension(340, 52));
         continueButton.addActionListener(event -> continueCreation());
+
         JButton exitButton = new RoundedButton("> FECHAR");
         exitButton.setFont(new Font("Monospaced", Font.BOLD, 17));
         exitButton.setForeground(TERMINAL_GREEN);
         exitButton.setPreferredSize(new Dimension(180, 52));
         exitButton.addActionListener(event -> closeWindow());
+
         JPanel buttonArea = new JPanel(new FlowLayout(FlowLayout.CENTER, 14, 0));
         buttonArea.setOpaque(false);
         buttonArea.add(continueButton);
         buttonArea.add(exitButton);
         terminalBackgroundPanel.add(buttonArea, BorderLayout.SOUTH);
 
+        frame.setTitle("TERMINAL DO SISTEMA // CRIAÇÃO DE PERSONAGEM");
         frame.setContentPane(terminalBackgroundPanel);
-
-        // Configura as descrições e a atualização automática das validações.
-        setupTooltip();
+        if (tooltipMouseListener == null) {
+            setupTooltip();
+        }
         ((AbstractDocument) ageField.getDocument()).setDocumentFilter(
                 new DigitsOnlyDocumentFilter());
-        addValidationListener(nameField);
-        addValidationListener(ageField);
-
-        // Atualiza os contadores e os botões antes de exibir a janela.
+        addValidationListenerOnce(nameField);
+        addValidationListenerOnce(ageField);
         updateStatControls();
         updateSkillControls();
-        // Tela cheia sem decoração, mas sem alternar o modo exclusivo da placa de vídeo.
-        // Esse modo costuma evitar piscadas e engasgos na troca de telas.
-        Rectangle screenBounds = frame.getGraphicsConfiguration().getBounds();
-        frame.setBounds(screenBounds);
-        frame.setVisible(true);
-        requestWindowForeground();
-        // Solicita foco inicial ao campo de nome depois que a janela estiver visível.
+        frame.revalidate();
+        frame.repaint();
         SwingUtilities.invokeLater(() -> {
             if (nameField.isShowing() && nameField.isEnabled()) {
                 nameField.requestFocusInWindow();
             }
         });
+    }
+
+    private final java.util.Set<JTextField> validationListenersInstalled =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private void addValidationListenerOnce(JTextField field) {
+        if (validationListenersInstalled.add(field)) {
+            addValidationListener(field);
+        }
     }
 
     /** Tenta trazer a janela para frente sem roubar o foco do campo de texto. */
@@ -871,8 +1015,8 @@ public class App {
             return "Todos os ataques causam dano reduzido em 1/3.";
         }
         if ("Condenado".equals(choice)) {
-            return "Todos os resultados de rolagem recebem -2 e permite escolher "
-                    + "uma segunda característica.";
+            return "Ações com d20 ou dados maiores recebem -2; dados menores que d20 "
+                    + "recebem -1. Permite escolher uma segunda característica.";
         }
         return "Selecione um trauma.";
     }
@@ -985,6 +1129,8 @@ public class App {
         skillScroll.getViewport().setOpaque(false);
         skillScroll.setBorder(BorderFactory.createEmptyBorder());
         skillScroll.getVerticalScrollBar().setUnitIncrement(18);
+        skillScroll.getVerticalScrollBar().setUI(new TerminalScrollBarUI());
+        skillScroll.getVerticalScrollBar().setPreferredSize(new Dimension(12, 60));
         terminal.add(skillScroll, BorderLayout.CENTER);
 
         // O registro de validação está embutido no rodapé do terminal de perícias.
@@ -1531,6 +1677,20 @@ public class App {
                 calculatedMaxEnergy,
                 calculatedMaxInfection);
 
+        if (!CharacterSave.save(character)) {
+            JOptionPane.showMessageDialog(frame,
+                    "Não foi possível salvar a ficha no disco. A sessão será iniciada, "
+                    + "mas ela não aparecerá na próxima inicialização.",
+                    "AVISO DE SALVAMENTO", JOptionPane.WARNING_MESSAGE);
+        }
+        launchRpgSession(character);
+    }
+
+    /** Abre uma ficha nova ou recuperada do arquivo local. */
+    private void launchRpgSession(RpgScreen.CharacterSheet character) {
+        if (rpgStarted || character == null) {
+            return;
+        }
         rpgStarted = true;
         hideTooltip();
         if (tooltipMouseListener != null) {

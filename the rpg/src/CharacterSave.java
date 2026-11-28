@@ -1,0 +1,161 @@
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Properties;
+
+/** Persistência local da ficha do personagem. Não salva o progresso da campanha. */
+public final class CharacterSave {
+    private static final Path SAVE_FILE = Paths.get(
+            System.getProperty("user.dir"), "save", "character.properties");
+
+    private CharacterSave() {
+    }
+
+    public static boolean hasSave() {
+        return Files.isRegularFile(SAVE_FILE);
+    }
+
+    public static Path getSavePath() {
+        return SAVE_FILE;
+    }
+
+    public static boolean save(RpgScreen.CharacterSheet character) {
+        if (character == null) {
+            return false;
+        }
+
+        Properties properties = new Properties();
+        properties.setProperty("version", "1");
+        properties.setProperty("name", character.name);
+        properties.setProperty("age", character.age);
+        properties.setProperty("className", character.className);
+        properties.setProperty("classAbilities", character.classAbilities);
+        properties.setProperty("firstCharacteristic", character.firstCharacteristic);
+        properties.setProperty("firstCharacteristicDescription",
+                character.firstCharacteristicDescription);
+        properties.setProperty("secondCharacteristic", character.secondCharacteristic);
+        properties.setProperty("secondCharacteristicDescription",
+                character.secondCharacteristicDescription);
+        properties.setProperty("trauma", character.trauma);
+        properties.setProperty("traumaDescription", character.traumaDescription);
+        properties.setProperty("maxHp", Integer.toString(character.maxHp));
+        properties.setProperty("maxEnergy", Integer.toString(character.maxEnergy));
+        properties.setProperty("maxInfection", Integer.toString(character.maxInfection));
+
+        properties.setProperty("statCount", Integer.toString(character.statNames.length));
+        for (int i = 0; i < character.statNames.length; i++) {
+            properties.setProperty("statName." + i, character.statNames[i]);
+            int value = i < character.statValues.length ? character.statValues[i] : 0;
+            properties.setProperty("statValue." + i, Integer.toString(value));
+        }
+
+        properties.setProperty("skillCount", Integer.toString(character.skillNames.length));
+        for (int i = 0; i < character.skillNames.length; i++) {
+            properties.setProperty("skillName." + i, character.skillNames[i]);
+            int value = i < character.skillValues.length ? character.skillValues[i] : 0;
+            properties.setProperty("skillValue." + i, Integer.toString(value));
+        }
+
+        try {
+            Files.createDirectories(SAVE_FILE.getParent());
+            try (Writer writer = Files.newBufferedWriter(SAVE_FILE, StandardCharsets.UTF_8)) {
+                properties.store(writer, "SYSTEM TERMINAL // CHARACTER SAVE");
+            }
+            return true;
+        } catch (IOException exception) {
+            exception.printStackTrace();
+            return false;
+        }
+    }
+
+    public static RpgScreen.CharacterSheet load() {
+        if (!hasSave()) {
+            return null;
+        }
+
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(SAVE_FILE, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+
+            int statCount = readCount(properties, "statCount", 0, 100);
+            int skillCount = readCount(properties, "skillCount", 0, 100);
+            String[] statNames = new String[statCount];
+            int[] statValues = new int[statCount];
+            String[] skillNames = new String[skillCount];
+            int[] skillValues = new int[skillCount];
+
+            for (int i = 0; i < statCount; i++) {
+                statNames[i] = properties.getProperty("statName." + i, "Atributo " + (i + 1));
+                statValues[i] = readInt(properties, "statValue." + i, 0);
+            }
+            for (int i = 0; i < skillCount; i++) {
+                skillNames[i] = properties.getProperty("skillName." + i, "Perícia " + (i + 1));
+                skillValues[i] = readInt(properties, "skillValue." + i, 0);
+            }
+
+            // Migração automática de fichas antigas: Pontaria foi adicionada
+            // depois das primeiras versões e começa com zero pontos.
+            boolean hasPontaria = false;
+            for (String skillName : skillNames) {
+                if ("Pontaria".equalsIgnoreCase(skillName)) {
+                    hasPontaria = true;
+                    break;
+                }
+            }
+            if (!hasPontaria) {
+                String[] migratedNames = java.util.Arrays.copyOf(skillNames, skillNames.length + 1);
+                int[] migratedValues = java.util.Arrays.copyOf(skillValues, skillValues.length + 1);
+                migratedNames[migratedNames.length - 1] = "Pontaria";
+                skillNames = migratedNames;
+                skillValues = migratedValues;
+            }
+
+            return new RpgScreen.CharacterSheet(
+                    properties.getProperty("name", "Personagem"),
+                    properties.getProperty("age", "20"),
+                    properties.getProperty("className", "Sem classe"),
+                    properties.getProperty("classAbilities", ""),
+                    statNames,
+                    statValues,
+                    skillNames,
+                    skillValues,
+                    properties.getProperty("firstCharacteristic", ""),
+                    properties.getProperty("firstCharacteristicDescription", ""),
+                    properties.getProperty("secondCharacteristic", ""),
+                    properties.getProperty("secondCharacteristicDescription", ""),
+                    properties.getProperty("trauma", ""),
+                    properties.getProperty("traumaDescription", ""),
+                    Math.max(1, readInt(properties, "maxHp", 1)),
+                    Math.max(1, readInt(properties, "maxEnergy", 1)),
+                    Math.max(1, readInt(properties, "maxInfection", 100)));
+        } catch (IOException | IllegalArgumentException exception) {
+            exception.printStackTrace();
+            return null;
+        }
+    }
+
+    public static boolean deleteSave() {
+        try {
+            return Files.deleteIfExists(SAVE_FILE);
+        } catch (IOException exception) {
+            exception.printStackTrace();
+            return false;
+        }
+    }
+
+    private static int readCount(Properties properties, String key, int fallback, int maximum) {
+        return Math.max(0, Math.min(maximum, readInt(properties, key, fallback)));
+    }
+
+    private static int readInt(Properties properties, String key, int fallback) {
+        try {
+            return Integer.parseInt(properties.getProperty(key, Integer.toString(fallback)).trim());
+        } catch (NumberFormatException exception) {
+            return fallback;
+        }
+    }
+}
