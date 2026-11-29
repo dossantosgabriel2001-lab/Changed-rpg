@@ -1,0 +1,34 @@
+SYSTEM TERMINAL // RPG - MAPA E INVENTARIO REVISTOS
+
+ARQUIVOS
+- App.java: criador e inicializador da ficha.
+- RpgScreen.java: interface, exploracao, mapa, inventario e combate.
+- CharacterSave.java: salvamento local da ficha.
+- TerminalScrollBarUI.java: barras de rolagem no estilo do terminal.
+
+COMPILAR
+Abra o terminal nesta pasta e execute:
+
+javac -encoding UTF-8 App.java RpgScreen.java CharacterSave.java TerminalScrollBarUI.java
+
+EXECUTAR
+java App
+
+ALTERACOES DESTA VERSAO
+1. O botao ABRIR foi movido para dentro do cartao INVENTARIO na HUD.
+2. O inventario possui sua propria area rolavel; a coluna de status inteira tambem rola,
+   evitando que os cartoes inferiores ultrapassem a moldura.
+3. A descricao do Cartao de acesso nivel 2 foi atualizada.
+4. O mapa inicia mostrando apenas a sala retangular de contencao. O jogador e uma bolinha
+   verde simples, sem halo externo.
+5. Ao entrar na sala 02, a sala circular e a ligacao com a sala 01 passam a ser reveladas.
+   Salas ainda nao visitadas nao sao desenhadas.
+6. O mapa pode ser arrastado com o botao esquerdo do mouse. Um clique duplo centraliza
+   novamente a sala atual.
+7. Se os documentos da sala inicial nao tiverem sido lidos, a opcao da sala 02 aparece
+   como VER OS DOCUMENTOS; caso ja tenham sido lidos, aparece VER OS DOCUMENTOS NOVAMENTE.
+8. A busca nas caixas custa 4 de energia na primeira tentativa e 10 na ultima tentativa.
+   A segunda busca pode encontrar apenas tipos de itens que ainda nao foram coletados.
+   Cada busca encontra no maximo quatro tipos diferentes.
+
+O save continua sendo o save da ficha do personagem. O progresso da campanha nao e salvo.

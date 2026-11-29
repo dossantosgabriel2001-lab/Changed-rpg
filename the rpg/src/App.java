@@ -15,7 +15,7 @@
  * REGRAS DA FICHA
  *  - Nome obrigatório.
  *  - Idade inteira entre 20 e 50 anos.
- *  - 15 pontos de atributos devem ser distribuídos.
+ *  - 16 pontos de atributos devem ser distribuídos.
  *  - 4 pontos de perícia devem ser distribuídos.
  *  - Cada atributo pode receber de 0 a 5 pontos.
  *  - Cada perícia pode receber de 0 a 4 pontos; os quatro pontos totais
@@ -58,6 +58,7 @@ import java.awt.event.WindowEvent;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 // Componentes Swing usados para montar a janela e seus controles.
 import javax.swing.BorderFactory;
@@ -174,7 +175,7 @@ public class App {
     };
 
     /** Total de pontos disponíveis para os seis atributos. */
-    private static final int TOTAL_STAT_POINTS = 15;
+    private static final int TOTAL_STAT_POINTS = 16;
 
     /** Limite de pontos que cada atributo pode receber individualmente. */
     private static final int MAX_POINTS_PER_STAT = 5;
@@ -217,12 +218,10 @@ public class App {
     private final JButton[] skillDecreaseButtons = new JButton[SKILLS.length];
 
     /** Contador de pontos de atributo disponíveis. */
-    private final OutlinedLabel statPointsLabel =
-            new OutlinedLabel("", SwingConstants.LEFT);
+    private final JTextArea statPointsLabel = new JTextArea(2, 22);
 
     /** Contador de pontos de perícia disponíveis. */
-    private final OutlinedLabel skillPointsLabel =
-            new OutlinedLabel("", SwingConstants.LEFT);
+    private final JTextArea skillPointsLabel = new JTextArea(2, 22);
 
     /** Valores calculados dos status principais, atualizados com a distribuição. */
     private final JLabel[] primaryStatusValueLabels = new JLabel[3];
@@ -396,6 +395,7 @@ public class App {
 
     /** Inicializa a janela e oferece a ficha salva antes de abrir o criador. */
     private void showWindow() {
+        AudioManager.playCharacterCreationMusic();
         frame = new JFrame("SYSTEM TERMINAL // CHARACTER SETUP");
         frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -475,9 +475,10 @@ public class App {
                 + "\n\nCARACTERÍSTICA: " + saved.firstCharacteristic
                 + (saved.secondCharacteristic.isBlank() ? "" : " / " + saved.secondCharacteristic)
                 + "\nTRAUMA: " + saved.trauma
-                + "\n\nOBSERVAÇÃO: o salvamento atual guarda a ficha. "
-                + "O progresso da sala, inventário e histórico ainda não é restaurado; "
-                + "ao usar esta ficha, uma nova sessão começa do início.";
+                + "\n\n" + (CharacterSave.hasSession()
+                        ? "PROGRESSO: há uma campanha salva no último descanso. "
+                                + "Sala, status, inventário, explorações, histórico e desbloqueios serão restaurados."
+                        : "PROGRESSO: ainda não existe um descanso salvo. A campanha começará do início.");
         JTextArea text = new JTextArea(summary);
         text.setEditable(false);
         text.setFocusable(false);
@@ -615,6 +616,7 @@ public class App {
 
     /** Fecha a aplicação sem uma animação de tela inteira. */
     private void closeWindow() {
+        AudioManager.stop();
         if (closing) {
             return;
         }
@@ -701,8 +703,7 @@ public class App {
 
         JPanel statsArea = new JPanel(new BorderLayout(0, 8));
         statsArea.setOpaque(false);
-        statPointsLabel.setFont(new Font("Monospaced", Font.BOLD, 18));
-        statPointsLabel.setForeground(TERMINAL_GREEN);
+        configurePointCounter(statPointsLabel, 14);
         statsArea.add(statPointsLabel, BorderLayout.NORTH);
 
         // GridBagLayout mantém nome, valor e setas alinhados em colunas.
@@ -989,7 +990,8 @@ public class App {
 
     private String getCharacteristicDescription(String choice) {
         if ("Persistente".equals(choice)) {
-            return "Permite rolar o dado novamente após dormir.";
+            return "Permite rolar o dado novamente caso você falhe em um evento fora de luta. "
+                    + "Possui apenas 1 uso, que regenera após dormir.";
         }
         if ("Sono profundo".equals(choice)) {
             return "Ao dormir, regenera o dobro de energia e 50% a mais de HP.";
@@ -1109,8 +1111,7 @@ public class App {
         heading.setForeground(TERMINAL_GREEN);
         skillHeader.add(heading, BorderLayout.NORTH);
 
-        skillPointsLabel.setFont(new Font("Monospaced", Font.BOLD, 16));
-        skillPointsLabel.setForeground(TERMINAL_GREEN);
+        configurePointCounter(skillPointsLabel, 13);
         skillHeader.add(skillPointsLabel, BorderLayout.SOUTH);
         terminal.add(skillHeader, BorderLayout.NORTH);
 
@@ -1504,6 +1505,22 @@ public class App {
         refreshValidationDetails();
     }
 
+    /** Configura contadores que quebram linha em colunas estreitas. */
+    private void configurePointCounter(JTextArea counter, int fontSize) {
+        counter.setFont(new Font("Monospaced", Font.BOLD, fontSize));
+        counter.setForeground(TERMINAL_GREEN);
+        counter.setBackground(TERMINAL_BLACK);
+        counter.setOpaque(false);
+        counter.setEditable(false);
+        counter.setFocusable(false);
+        counter.setLineWrap(true);
+        counter.setWrapStyleWord(true);
+        counter.setBorder(BorderFactory.createEmptyBorder(2, 1, 3, 1));
+        counter.setRows(2);
+        counter.setMinimumSize(new Dimension(100, 38));
+        counter.setPreferredSize(new Dimension(100, 40));
+    }
+
     /** Atualiza contador e habilitação das setas dos atributos. */
     private void updateStatControls() {
         int spent = getStatPointsSpent();
@@ -1703,7 +1720,9 @@ public class App {
         }
 
         frame.setTitle("SYSTEM TERMINAL // RPG");
-        rpgScreen = new RpgScreen(character, this::closeWindow);
+        AudioManager.playExplorationMusic();
+        Map<String, String> savedSession = CharacterSave.loadSession();
+        rpgScreen = new RpgScreen(character, this::closeWindow, savedSession);
         frame.setContentPane(rpgScreen);
         frame.revalidate();
         frame.repaint();
@@ -1712,7 +1731,7 @@ public class App {
 
     /**
      * Retorna todas as condições ainda não atendidas.
-     * São incluídos nome, idade, os 15 pontos de atributo e os 4 pontos de perícia.
+     * São incluídos nome, idade, os 16 pontos de atributo e os 4 pontos de perícia.
      */
     private List<String> collectValidationErrors() {
         List<String> errors = new ArrayList<>();

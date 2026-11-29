@@ -1,0 +1,10 @@
+[2026-11-28T23:48:23-03:00] Inicializando RPG
+Pasta: D:\GitHub\Changed-rpg\the rpg
+Java: C:\Program Files\Java\jdk-21.0.11\bin\java.exe
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+
+Processo Java iniciado (PID 1052).
+[RPG AUDIO] Dispositivo selecionado: Driver de som primário — Direct Audio Device: DirectSound Playback
+[RPG AUDIO] Tocando: D:\GitHub\Changed-rpg\the rpg\assets\audio\character_creation.wav | origem: PCM_SIGNED 44100.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | saída: PCM_SIGNED 44100.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian

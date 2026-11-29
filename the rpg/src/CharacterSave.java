@@ -6,11 +6,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Properties;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
-/** Persistência local da ficha do personagem. Não salva o progresso da campanha. */
+/** Persistência local da ficha do personagem e do último progresso salvo da campanha. */
 public final class CharacterSave {
-    private static final Path SAVE_FILE = Paths.get(
-            System.getProperty("user.dir"), "save", "character.properties");
+    private static final Path SAVE_DIRECTORY = Paths.get(System.getProperty("user.dir"), "save");
+    private static final Path SAVE_FILE = SAVE_DIRECTORY.resolve("character.properties");
+    private static final Path SESSION_FILE = SAVE_DIRECTORY.resolve("session.properties");
 
     private CharacterSave() {
     }
@@ -21,6 +24,82 @@ public final class CharacterSave {
 
     public static Path getSavePath() {
         return SAVE_FILE;
+    }
+
+    /** Indica se existe uma campanha salva durante um descanso. */
+    public static boolean hasSession() {
+        return Files.isRegularFile(SESSION_FILE);
+    }
+
+    /** Grava o estado completo da campanha no último ponto de descanso. */
+    public static boolean saveSession(Map<String, String> session) {
+        if (session == null || session.isEmpty()) {
+            return false;
+        }
+
+        Properties properties = new Properties();
+        properties.setProperty("version", "1");
+        for (Map.Entry<String, String> entry : session.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                properties.setProperty(entry.getKey(), entry.getValue());
+            }
+        }
+
+        Path temporaryFile = SESSION_FILE.resolveSibling(SESSION_FILE.getFileName() + ".tmp");
+        try {
+            Files.createDirectories(SAVE_DIRECTORY);
+            try (Writer writer = Files.newBufferedWriter(temporaryFile, StandardCharsets.UTF_8)) {
+                properties.store(writer, "SYSTEM TERMINAL // CAMPAIGN SESSION SAVE");
+            }
+            try {
+                Files.move(temporaryFile, SESSION_FILE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                Files.move(temporaryFile, SESSION_FILE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            return true;
+        } catch (IOException exception) {
+            try {
+                Files.deleteIfExists(temporaryFile);
+            } catch (IOException ignored) {
+                // Mantém a exceção original como causa principal.
+            }
+            exception.printStackTrace();
+            return false;
+        }
+    }
+
+    /** Carrega o último estado de campanha salvo, se houver. */
+    public static Map<String, String> loadSession() {
+        if (!hasSession()) {
+            return new LinkedHashMap<>();
+        }
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(SESSION_FILE, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+            Map<String, String> session = new LinkedHashMap<>();
+            for (String key : properties.stringPropertyNames()) {
+                if (!"version".equals(key)) {
+                    session.put(key, properties.getProperty(key, ""));
+                }
+            }
+            return session;
+        } catch (IOException | IllegalArgumentException exception) {
+            exception.printStackTrace();
+            return new LinkedHashMap<>();
+        }
+    }
+
+    /** Apaga apenas o progresso da campanha, mantendo a ficha do personagem. */
+    public static boolean deleteSession() {
+        try {
+            return Files.deleteIfExists(SESSION_FILE);
+        } catch (IOException exception) {
+            exception.printStackTrace();
+            return false;
+        }
     }
 
     public static boolean save(RpgScreen.CharacterSheet character) {
@@ -140,7 +219,9 @@ public final class CharacterSave {
 
     public static boolean deleteSave() {
         try {
-            return Files.deleteIfExists(SAVE_FILE);
+            boolean characterDeleted = Files.deleteIfExists(SAVE_FILE);
+            boolean sessionDeleted = Files.deleteIfExists(SESSION_FILE);
+            return characterDeleted || sessionDeleted;
         } catch (IOException exception) {
             exception.printStackTrace();
             return false;
