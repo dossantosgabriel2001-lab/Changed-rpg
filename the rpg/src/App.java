@@ -58,7 +58,6 @@ import java.awt.event.WindowEvent;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 // Componentes Swing usados para montar a janela e seus controles.
 import javax.swing.BorderFactory;
@@ -218,10 +217,12 @@ public class App {
     private final JButton[] skillDecreaseButtons = new JButton[SKILLS.length];
 
     /** Contador de pontos de atributo disponíveis. */
-    private final JTextArea statPointsLabel = new JTextArea(2, 22);
+    private final OutlinedLabel statPointsLabel =
+            new OutlinedLabel("", SwingConstants.LEFT);
 
     /** Contador de pontos de perícia disponíveis. */
-    private final JTextArea skillPointsLabel = new JTextArea(2, 22);
+    private final OutlinedLabel skillPointsLabel =
+            new OutlinedLabel("", SwingConstants.LEFT);
 
     /** Valores calculados dos status principais, atualizados com a distribuição. */
     private final JLabel[] primaryStatusValueLabels = new JLabel[3];
@@ -395,7 +396,6 @@ public class App {
 
     /** Inicializa a janela e oferece a ficha salva antes de abrir o criador. */
     private void showWindow() {
-        AudioManager.playCharacterCreationMusic();
         frame = new JFrame("SYSTEM TERMINAL // CHARACTER SETUP");
         frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -466,6 +466,7 @@ public class App {
         card.setBorder(BorderFactory.createEmptyBorder(66, 34, 30, 34));
         card.setLayout(new BorderLayout(0, 18));
 
+        boolean hasSavedSession = CharacterSave.hasSession();
         String summary = "NOME: " + saved.name
                 + "\nIDADE: " + saved.age
                 + "\nCLASSE: " + saved.className
@@ -475,10 +476,9 @@ public class App {
                 + "\n\nCARACTERÍSTICA: " + saved.firstCharacteristic
                 + (saved.secondCharacteristic.isBlank() ? "" : " / " + saved.secondCharacteristic)
                 + "\nTRAUMA: " + saved.trauma
-                + "\n\n" + (CharacterSave.hasSession()
-                        ? "PROGRESSO: há uma campanha salva no último descanso. "
-                                + "Sala, status, inventário, explorações, histórico e desbloqueios serão restaurados."
-                        : "PROGRESSO: ainda não existe um descanso salvo. A campanha começará do início.");
+                + (hasSavedSession
+                        ? "\n\nPROGRESSO ENCONTRADO: campanha, sala, inventário e histórico salvos no último descanso serão restaurados."
+                        : "\n\nNENHUMA CAMPANHA SALVA: continuar iniciará uma nova sessão com esta ficha.");
         JTextArea text = new JTextArea(summary);
         text.setEditable(false);
         text.setFocusable(false);
@@ -490,11 +490,26 @@ public class App {
         text.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
         card.add(text, BorderLayout.CENTER);
 
-        JButton continueButton = new RoundedButton("> CONTINUAR COM ESTA FICHA");
+        JButton continueButton = new RoundedButton(hasSavedSession
+                ? "> RESTAURAR ÚLTIMA CAMPANHA"
+                : "> COMEÇAR COM ESTA FICHA");
         continueButton.setFont(new Font("Monospaced", Font.BOLD, 19));
         continueButton.setForeground(TERMINAL_GREEN);
         continueButton.setPreferredSize(new Dimension(440, 58));
-        continueButton.addActionListener(event -> launchRpgSession(saved));
+        continueButton.addActionListener(event -> {
+            java.util.Map<String, String> savedSession = null;
+            if (CharacterSave.hasSession()) {
+                savedSession = CharacterSave.loadSession();
+                if (savedSession.isEmpty()) {
+                    JOptionPane.showMessageDialog(frame,
+                            "O arquivo da campanha existe, mas não pôde ser lido.\n"
+                            + "Ele foi preservado em: " + CharacterSave.getSessionPath(),
+                            "ERRO AO RESTAURAR CAMPANHA", JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+            }
+            launchRpgSession(saved, savedSession);
+        });
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER));
         actions.setOpaque(false);
         actions.add(continueButton);
@@ -536,6 +551,13 @@ public class App {
                     JOptionPane.showMessageDialog(frame,
                             "Não foi possível apagar a ficha antiga.",
                             "ERRO AO APAGAR", JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                if (!CharacterSave.deleteSession() && CharacterSave.hasSession()) {
+                    JOptionPane.showMessageDialog(frame,
+                            "Não foi possível apagar a campanha anterior.\n"
+                            + "Ela foi preservada em: " + CharacterSave.getSessionPath(),
+                            "ERRO AO APAGAR CAMPANHA", JOptionPane.ERROR_MESSAGE);
                     return;
                 }
                 showCharacterCreator();
@@ -616,7 +638,6 @@ public class App {
 
     /** Fecha a aplicação sem uma animação de tela inteira. */
     private void closeWindow() {
-        AudioManager.stop();
         if (closing) {
             return;
         }
@@ -703,7 +724,8 @@ public class App {
 
         JPanel statsArea = new JPanel(new BorderLayout(0, 8));
         statsArea.setOpaque(false);
-        configurePointCounter(statPointsLabel, 14);
+        statPointsLabel.setFont(new Font("Monospaced", Font.BOLD, 18));
+        statPointsLabel.setForeground(TERMINAL_GREEN);
         statsArea.add(statPointsLabel, BorderLayout.NORTH);
 
         // GridBagLayout mantém nome, valor e setas alinhados em colunas.
@@ -990,11 +1012,10 @@ public class App {
 
     private String getCharacteristicDescription(String choice) {
         if ("Persistente".equals(choice)) {
-            return "Permite rolar o dado novamente caso você falhe em um evento fora de luta. "
-                    + "Possui apenas 1 uso, que regenera após dormir.";
+            return "Permite rolar o dado novamente após dormir.";
         }
         if ("Sono profundo".equals(choice)) {
-            return "Ao dormir, regenera o dobro de energia e 50% a mais de HP.";
+            return "Ao dormir, regenera 50% a mais de energia e 50% a mais de HP.";
         }
         if ("Eficiente".equals(choice)) {
             return "Em luta, a cada 2 golpes o próximo não gasta energia.";
@@ -1011,7 +1032,7 @@ public class App {
             return "Não consegue finalizar a vida de alguém humano.";
         }
         if ("Sono leve".equals(choice)) {
-            return "Ao dormir, a energia e o HP regenerados são reduzidos pela metade.";
+            return "Ao dormir, recupera 3 pontos a menos de energia e metade do HP que seria regenerado.";
         }
         if ("Fraqueza".equals(choice)) {
             return "Todos os ataques causam dano reduzido em 1/3.";
@@ -1111,7 +1132,8 @@ public class App {
         heading.setForeground(TERMINAL_GREEN);
         skillHeader.add(heading, BorderLayout.NORTH);
 
-        configurePointCounter(skillPointsLabel, 13);
+        skillPointsLabel.setFont(new Font("Monospaced", Font.BOLD, 16));
+        skillPointsLabel.setForeground(TERMINAL_GREEN);
         skillHeader.add(skillPointsLabel, BorderLayout.SOUTH);
         terminal.add(skillHeader, BorderLayout.NORTH);
 
@@ -1505,22 +1527,6 @@ public class App {
         refreshValidationDetails();
     }
 
-    /** Configura contadores que quebram linha em colunas estreitas. */
-    private void configurePointCounter(JTextArea counter, int fontSize) {
-        counter.setFont(new Font("Monospaced", Font.BOLD, fontSize));
-        counter.setForeground(TERMINAL_GREEN);
-        counter.setBackground(TERMINAL_BLACK);
-        counter.setOpaque(false);
-        counter.setEditable(false);
-        counter.setFocusable(false);
-        counter.setLineWrap(true);
-        counter.setWrapStyleWord(true);
-        counter.setBorder(BorderFactory.createEmptyBorder(2, 1, 3, 1));
-        counter.setRows(2);
-        counter.setMinimumSize(new Dimension(100, 38));
-        counter.setPreferredSize(new Dimension(100, 40));
-    }
-
     /** Atualiza contador e habilitação das setas dos atributos. */
     private void updateStatControls() {
         int spent = getStatPointsSpent();
@@ -1566,8 +1572,8 @@ public class App {
                 ? 0 : selectedClass.selfControlBonus;
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
 
-        int hp = 4 + resistance * 2 + hpBonus;
-        int energy = 6 + resistance * 3 + dexterity + energyBonus;
+        int hp = 6 + resistance * 2 + hpBonus;
+        int energy = 9 + resistance * 3 + dexterity + energyBonus;
         int maxInfection = 100 + selfControl * 5 + resistance * 2;
         // Os cartões têm dimensões fixas. Aumentar HP, energia ou infecção
         // altera apenas os números exibidos, nunca reduz ou expande a interface.
@@ -1656,8 +1662,8 @@ public class App {
         int energyBonus = selectedClass == null ? 0 : selectedClass.energyBonus;
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
 
-        int calculatedMaxHp = 4 + resistance * 2 + hpBonus;
-        int calculatedMaxEnergy = 6 + resistance * 3 + dexterity + energyBonus;
+        int calculatedMaxHp = 6 + resistance * 2 + hpBonus;
+        int calculatedMaxEnergy = 9 + resistance * 3 + dexterity + energyBonus;
         int calculatedMaxInfection = 100 + selfControl * 5 + resistance * 2;
 
         int[] displayedSkillValues = new int[SKILLS.length];
@@ -1705,6 +1711,12 @@ public class App {
 
     /** Abre uma ficha nova ou recuperada do arquivo local. */
     private void launchRpgSession(RpgScreen.CharacterSheet character) {
+        launchRpgSession(character, null);
+    }
+
+    /** Abre o RPG e entrega ao painel o progresso salvo no último descanso. */
+    private void launchRpgSession(RpgScreen.CharacterSheet character,
+            java.util.Map<String, String> savedSession) {
         if (rpgStarted || character == null) {
             return;
         }
@@ -1720,8 +1732,6 @@ public class App {
         }
 
         frame.setTitle("SYSTEM TERMINAL // RPG");
-        AudioManager.playExplorationMusic();
-        Map<String, String> savedSession = CharacterSave.loadSession();
         rpgScreen = new RpgScreen(character, this::closeWindow, savedSession);
         frame.setContentPane(rpgScreen);
         frame.revalidate();

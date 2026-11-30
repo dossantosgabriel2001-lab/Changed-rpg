@@ -1,10 +1,9 @@
-[2026-11-28T23:48:23-03:00] Inicializando RPG
-Pasta: D:\GitHub\Changed-rpg\the rpg
-Java: C:\Program Files\Java\jdk-21.0.11\bin\java.exe
-java version "21.0.11" 2026-04-21 LTS
-Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
-Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
-
-Processo Java iniciado (PID 1052).
-[RPG AUDIO] Dispositivo selecionado: Driver de som prim·rio ó Direct Audio Device: DirectSound Playback
-[RPG AUDIO] Tocando: D:\GitHub\Changed-rpg\the rpg\assets\audio\character_creation.wav | origem: PCM_SIGNED 44100.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | saÌda: PCM_SIGNED 44100.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian
+[2026-11-30 00:58:45] Inicializando RPG
+[2026-11-30 00:58:45] Execut√°vel: D:\GitHub\Changed-rpg\the rpg\RPG.exe
+[2026-11-30 00:58:45] JAR selecionado: D:\GitHub\Changed-rpg\the rpg\RPG.jar
+[2026-11-30 00:58:45] Java selecionado: C:\Program Files\Java\jdk-17\bin\javaw.exe
+[2026-11-30 00:58:45] O jogo ser√° iniciado a partir do RPG.jar externo desta pasta.
+[RPG AUDIO] TOCANDO EXPLORATION | arquivo=D:\GitHub\Changed-rpg\the rpg\assets\audio\normal.wav | formato=PCM_SIGNED 48000.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | dispositivo=interface SourceDataLine supporting 8 audio formats, and buffers of at least 32 bytes
+[RPG AUDIO] TOCANDO NORMAL_BATTLE | arquivo=D:\GitHub\Changed-rpg\the rpg\assets\audio\battle_normal.wav | formato=PCM_SIGNED 44100.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | dispositivo=interface SourceDataLine supporting 8 audio formats, and buffers of at least 32 bytes
+[RPG AUDIO] TOCANDO EXPLORATION | arquivo=D:\GitHub\Changed-rpg\the rpg\assets\audio\normal.wav | formato=PCM_SIGNED 48000.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | dispositivo=interface SourceDataLine supporting 8 audio formats, and buffers of at least 32 bytes
+[2026-11-30 01:01:43] RPG encerrado normalmente.

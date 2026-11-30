@@ -11,6 +11,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
@@ -39,8 +40,10 @@ import javax.swing.JDialog;
 import javax.swing.JWindow;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
+import javax.swing.JSlider;
 import javax.swing.JTabbedPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
@@ -81,6 +84,7 @@ public final class RpgScreen extends JPanel {
     private final Runnable closeAction;
     private final Map<String, Integer> inventory = new LinkedHashMap<>();
     private final Map<String, Integer> permanentSkillBonuses = new LinkedHashMap<>();
+    private final Map<String, Integer> permanentStatBonuses = new LinkedHashMap<>();
 
     private int currentHp;
     private int currentEnergy;
@@ -97,6 +101,7 @@ public final class RpgScreen extends JPanel {
     private JScrollPane optionsScroll;
     private JTextArea situationText;
     private JTextArea inventoryText;
+    private JTextArea attributeSheetText;
     private JTextArea skillSheetText;
     private MapPanel mapPanel;
     private TerminalPanel gameplayTerminalPanel;
@@ -118,14 +123,23 @@ public final class RpgScreen extends JPanel {
     private final Set<String> crateItemTypesCollected = new LinkedHashSet<>();
     private boolean secondRoomDoorsChecked;
     private boolean leftDoorInvestigated;
+    private boolean leftDoorCodeFound;
+    private boolean leftDoorUnlocked;
+    private boolean fourthRoomVisited;
+    private boolean fourthRoomBoxesInspected;
+    private int fourthRoomBoxAttempts;
+    private int fourthRoomLootCollected;
+    private int fourthRoomForceDifficulty = 18;
     private boolean rightDoorInvestigated;
     private boolean rightDoorOpened;
     private boolean knightEnergyWarning;
     private boolean knightEncounterStarted;
     private boolean knightWaitingAtRoom2;
     private boolean knightDefeated;
+    private boolean knightVictoryBonusGranted;
     private boolean knightBypassedAwaitingEntry;
     private boolean thirdRoomCratesSearched;
+    private int thirdRoomBoxDisassemblies;
     private boolean thirdRoomVisited;
     private boolean knightSkillUpgradeUsed;
     private boolean knightSkillUpgradePending;
@@ -139,9 +153,29 @@ public final class RpgScreen extends JPanel {
     private boolean ventilationSealed;
     private boolean craftMenuOpen;
     private boolean sleepTransitionActive;
+    private boolean firstWeekWakeMessageShown;
+    private boolean firstMonthWakeMessageShown;
+    private boolean secondRoomRandomGooPending;
+    private boolean secondRoomRandomKnightPending;
+    private boolean room5Visited;
+    private boolean room5WarehouseVisited;
+    private boolean room5SmallCratesSearched;
+    private boolean room5ComputerCollected;
+    private boolean room5ComputerBroken;
+    private boolean room5ActionTaken;
+    private boolean room5LatexInfectionCause;
+    private boolean gymWeightUpgradePending;
+    private boolean gymWeightUpgradeDialogOpen;
 
     // Progressão por dias, ideias e receitas desbloqueadas.
     private int currentDay = 1;
+    private int permanentMaxHpBonus;
+    private int permanentMaxEnergyBonus;
+    private int temporaryMaxEnergyBonus;
+    private int temporaryMaxEnergyBonusExpiresDay;
+    private int room5WarehouseCrateSearches;
+    private int room5WarehouseBoxDisassemblies;
+    private int gymWeightUses;
     private int lastIdeaDay = -100;
     private int ideaDifficulty = 10;
     private final Set<String> unlockedIdeaCrafts = new LinkedHashSet<>();
@@ -223,7 +257,7 @@ public final class RpgScreen extends JPanel {
     private CombatOrigin combatOrigin = CombatOrigin.INITIAL_DUCT;
 
     private enum CombatOrigin {
-        INITIAL_DUCT, SECOND_ROOM_CHASE, BASE_WALL, SLEEP, KNIGHT_DOOR
+        INITIAL_DUCT, SECOND_ROOM_CHASE, SECOND_ROOM_RANDOM, BASE_WALL, SLEEP, KNIGHT_DOOR
     }
 
     private enum CombatMenu {
@@ -274,7 +308,7 @@ public final class RpgScreen extends JPanel {
         AudioManager.playExplorationMusic();
 
         currentHp = character.maxHp;
-        currentEnergy = character.maxEnergy;
+        currentEnergy = getMaxEnergy();
         currentInfection = 0;
         initializeStartingInventory();
         // Persistente começa a campanha com seu único rerrolamento disponível.
@@ -392,8 +426,9 @@ public final class RpgScreen extends JPanel {
         String[] booleanFields = {
             "ductPromptPending", "ductPromptShown", "doorUnlocked", "secondRoomVisited",
             "secondRoomDocumentsViewed", "secondRoomDoorsChecked", "leftDoorInvestigated",
+            "leftDoorCodeFound", "leftDoorUnlocked", "fourthRoomVisited", "fourthRoomBoxesInspected",
             "rightDoorInvestigated", "rightDoorOpened", "knightEnergyWarning",
-            "knightEncounterStarted", "knightWaitingAtRoom2", "knightDefeated",
+            "knightEncounterStarted", "knightWaitingAtRoom2", "knightDefeated", "knightVictoryBonusGranted",
             "knightBypassedAwaitingEntry", "thirdRoomCratesSearched", "thirdRoomVisited", "knightSkillUpgradeUsed", "knightSkillUpgradePending",
             "scientistKnifeCollected",
             "baseUnlocked", "gooWallPresent", "gooWallRemoved", "floorGooPresent",
@@ -402,6 +437,10 @@ public final class RpgScreen extends JPanel {
             "equipmentBreakNeedsAcknowledgement", "ductsChecked", "documentsChecked",
             "capsuleChecked", "cameraChecked", "thirdDuctChecked", "secondDuctChecked",
             "touchedGoo", "inCombat", "enemyTurnPending", "gameOver", "gooEnemyDefeated",
+            "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
+            "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
+            "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
+            "room5ComputerCollected", "room5ComputerBroken", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
             "gooAttached", "gooAttachedToFoot", "gooAttachedThisTurn", "gooBonusNextGrab",
             "defendingThisTurn", "infectionCheckDone", "persistentRerollAvailable",
             "combatTargetIsHuman", "knightGrabbed", "knightPrecisionAgilityPenalty"
@@ -424,7 +463,11 @@ public final class RpgScreen extends JPanel {
             "exhaustionDifficulty", "gooAttempt", "infectionGraceDays", "gooEnemyHp",
             "gooDamageSinceAttachment", "lastDieSides", "lastDieResult", "breathsUsed",
             "efficientStrikeCounter", "gooConfusedTurns", "enemyDistractedTurns", "medicineBookReadProgress", "medicineBookBonus",
-            "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus", "knightStunTurns"
+            "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus", "knightStunTurns",
+            "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
+            "thirdRoomBoxDisassemblies", "permanentMaxHpBonus", "permanentMaxEnergyBonus",
+            "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
+            "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses"
         };
         for (String field : integerFields) {
             try {
@@ -461,6 +504,13 @@ public final class RpgScreen extends JPanel {
             putSessionValue(state, "skillBonus." + skillBonusIndex + ".name", entry.getKey());
             putSessionValue(state, "skillBonus." + skillBonusIndex + ".value", entry.getValue());
             skillBonusIndex++;
+        }
+        putSessionValue(state, "statBonus.count", permanentStatBonuses.size());
+        int statBonusIndex = 0;
+        for (Map.Entry<String, Integer> entry : permanentStatBonuses.entrySet()) {
+            putSessionValue(state, "statBonus." + statBonusIndex + ".name", entry.getKey());
+            putSessionValue(state, "statBonus." + statBonusIndex + ".value", entry.getValue());
+            statBonusIndex++;
         }
         for (int index = 0; index < assignedAbilities.length; index++) {
             putSessionValue(state, "assignedAbility." + index, assignedAbilities[index]);
@@ -524,8 +574,9 @@ public final class RpgScreen extends JPanel {
         String[] booleanFields = {
             "ductPromptPending", "ductPromptShown", "doorUnlocked", "secondRoomVisited",
             "secondRoomDocumentsViewed", "secondRoomDoorsChecked", "leftDoorInvestigated",
+            "leftDoorCodeFound", "leftDoorUnlocked", "fourthRoomVisited", "fourthRoomBoxesInspected",
             "rightDoorInvestigated", "rightDoorOpened", "knightEnergyWarning",
-            "knightEncounterStarted", "knightWaitingAtRoom2", "knightDefeated",
+            "knightEncounterStarted", "knightWaitingAtRoom2", "knightDefeated", "knightVictoryBonusGranted",
             "knightBypassedAwaitingEntry", "thirdRoomCratesSearched", "thirdRoomVisited", "knightSkillUpgradeUsed", "knightSkillUpgradePending",
             "scientistKnifeCollected",
             "baseUnlocked", "gooWallPresent", "gooWallRemoved", "floorGooPresent",
@@ -534,6 +585,10 @@ public final class RpgScreen extends JPanel {
             "equipmentBreakNeedsAcknowledgement", "ductsChecked", "documentsChecked",
             "capsuleChecked", "cameraChecked", "thirdDuctChecked", "secondDuctChecked",
             "touchedGoo", "inCombat", "enemyTurnPending", "gameOver", "gooEnemyDefeated",
+            "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
+            "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
+            "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
+            "room5ComputerCollected", "room5ComputerBroken", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
             "gooAttached", "gooAttachedToFoot", "gooAttachedThisTurn", "gooBonusNextGrab",
             "defendingThisTurn", "infectionCheckDone", "persistentRerollAvailable",
             "combatTargetIsHuman", "knightGrabbed", "knightPrecisionAgilityPenalty"
@@ -557,7 +612,11 @@ public final class RpgScreen extends JPanel {
             "exhaustionDifficulty", "gooAttempt", "infectionGraceDays", "gooEnemyHp",
             "gooDamageSinceAttachment", "lastDieSides", "lastDieResult", "breathsUsed",
             "efficientStrikeCounter", "gooConfusedTurns", "enemyDistractedTurns", "medicineBookReadProgress", "medicineBookBonus",
-            "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus", "knightStunTurns"
+            "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus", "knightStunTurns",
+            "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
+            "thirdRoomBoxDisassemblies", "permanentMaxHpBonus", "permanentMaxEnergyBonus",
+            "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
+            "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses"
         };
         for (String field : integerFields) {
             try {
@@ -570,13 +629,23 @@ public final class RpgScreen extends JPanel {
             }
         }
 
-        currentRoom = clamp(sessionInt(state, "currentRoom", currentRoom), 1, 3);
+        currentRoom = clamp(sessionInt(state, "currentRoom", currentRoom), 1, 6);
         currentDay = Math.max(1, currentDay);
         ideaDifficulty = Math.max(10, ideaDifficulty);
         maximumBoxDisassemblies = clamp(maximumBoxDisassemblies, 2, 3);
+        fourthRoomLootCollected = clamp(fourthRoomLootCollected, 0, 2);
+        fourthRoomForceDifficulty = clamp(fourthRoomForceDifficulty, 2, 18);
+        thirdRoomBoxDisassemblies = clamp(thirdRoomBoxDisassemblies, 0, 2);
+        room5WarehouseCrateSearches = clamp(room5WarehouseCrateSearches, 0, 5);
+        room5WarehouseBoxDisassemblies = clamp(room5WarehouseBoxDisassemblies, 0, 5);
+        gymWeightUses = clamp(gymWeightUses, 0, 4);
+        medicineBookBonus = clamp(medicineBookBonus, 0, 1);
+        medicineBookReadProgress = medicineBookBonus >= 1
+                ? 0 : clamp(medicineBookReadProgress, 0, 2);
+        temporaryMaxEnergyBonus = Math.max(0, temporaryMaxEnergyBonus);
+        temporaryMaxEnergyBonusExpiresDay = Math.max(0, temporaryMaxEnergyBonusExpiresDay);
         currentHp = clamp(sessionInt(state, "currentHp", character.maxHp), 0, getMaxHp());
-        currentEnergy = clamp(sessionInt(state, "currentEnergy", character.maxEnergy), 0, character.maxEnergy);
-        currentInfection = clamp(sessionInt(state, "currentInfection", 0), 0, character.maxInfection);
+        // Energia e infecção são limitadas após restaurar os bônus de perícia/atributo.
         equippedWeapon = sessionString(state, "equippedWeapon", "Soco");
 
         gooStage = sessionEnum(state, "gooStage", GooStage.class, GooStage.UNSEEN);
@@ -599,6 +668,26 @@ public final class RpgScreen extends JPanel {
         }
         restoreStringSet(state, "unlockedIdeaCrafts", unlockedIdeaCrafts);
         restoreStringSet(state, "crateItemTypesCollected", crateItemTypesCollected);
+
+        // Migração de saves anteriores à persistência do código 0189.
+        // A busca da sala 03 sempre revelava o código; portanto, se o save já
+        // registra a busca, a sala 04 ou a porta esquerda aberta, restaura-se
+        // o código sem obrigar o jogador a refazer a exploração.
+        String savedHistoryForMigration = state.getOrDefault("eventHistory", "");
+        boolean historyConfirmsThirdRoomSearch = savedHistoryForMigration.contains("Caixas da sala 03 vasculhadas")
+                || savedHistoryForMigration.contains("caixas atrás da árvore")
+                || savedHistoryForMigration.contains("Código 0189 encontrado");
+        if (thirdRoomCratesSearched || fourthRoomVisited || leftDoorUnlocked
+                || currentRoom == 4 || historyConfirmsThirdRoomSearch) {
+            thirdRoomCratesSearched = true;
+            leftDoorCodeFound = true;
+        }
+        if (room5WarehouseVisited || room5SmallCratesSearched || room5ComputerCollected || room5ComputerBroken
+                || room5WarehouseCrateSearches > 0 || room5WarehouseBoxDisassemblies > 0
+                || savedHistoryForMigration.contains("MOVIMENTO PERIGOSO //")) {
+            room5ActionTaken = true;
+        }
+
         permanentSkillBonuses.clear();
         int skillBonusCount = clamp(sessionInt(state, "skillBonus.count", 0), 0, 50);
         for (int index = 0; index < skillBonusCount; index++) {
@@ -608,6 +697,19 @@ public final class RpgScreen extends JPanel {
                 permanentSkillBonuses.put(skillName, bonus);
             }
         }
+        permanentStatBonuses.clear();
+        int statBonusCount = clamp(sessionInt(state, "statBonus.count", 0), 0, 50);
+        for (int index = 0; index < statBonusCount; index++) {
+            String statName = state.get("statBonus." + index + ".name");
+            int bonus = sessionInt(state, "statBonus." + index + ".value", 0);
+            if (statName != null && !statName.isBlank() && bonus != 0) {
+                permanentStatBonuses.put(statName, bonus);
+            }
+        }
+        // Restaura os valores atuais somente depois dos bônus de Autocontrole e
+        // Resistência, preservando energia acima do valor-base em saves antigos.
+        currentEnergy = clamp(sessionInt(state, "currentEnergy", character.maxEnergy), 0, getMaxEnergy());
+        currentInfection = clamp(sessionInt(state, "currentInfection", 0), 0, getMaxInfection());
         for (int index = 0; index < assignedAbilities.length; index++) {
             assignedAbilities[index] = sessionString(state, "assignedAbility." + index, assignedAbilities[index]);
         }
@@ -633,16 +735,37 @@ public final class RpgScreen extends JPanel {
             eventLog.setCaretPosition(eventLog.getDocument().getLength());
             eventsSinceLastTrim = 0;
         }
+        // Saves antigos que já tinham vencido o Knight recebem a recompensa uma vez.
+        if (knightDefeated && !state.containsKey("knightVictoryBonusGranted")) {
+            grantKnightVictoryBonus();
+            addEvent("MIGRAÇÃO // Recompensa permanente do Knight aplicada a uma campanha anterior.");
+        }
         return true;
     }
 
     private void saveSessionAfterSleep() {
-        boolean saved = CharacterSave.saveSession(createSessionSnapshot());
-        if (saved) {
-            addEvent("SISTEMA // Sessão salva automaticamente após dormir. O progresso, inventário e desbloqueios foram registrados.");
-            CharacterSave.saveSession(createSessionSnapshot());
-        } else {
-            addEvent("SISTEMA // Não foi possível salvar a sessão após dormir. Verifique a pasta save.");
+        try {
+            boolean saved = CharacterSave.saveSession(createSessionSnapshot());
+            if (!saved) {
+                addEvent("SISTEMA // FALHA AO SALVAR A SESSÃO. "
+                        + CharacterSave.getLastSaveError()
+                        + " Caminho esperado: " + CharacterSave.getSessionPath());
+                return;
+            }
+
+            addEvent("SISTEMA // Sessão salva automaticamente após dormir. "
+                    + "Progresso, inventário e desbloqueios registrados em: "
+                    + CharacterSave.getSessionPath());
+
+            // A segunda gravação registra também a mensagem de confirmação no histórico.
+            if (!CharacterSave.saveSession(createSessionSnapshot())) {
+                addEvent("SISTEMA // O progresso foi salvo, mas não foi possível atualizar o histórico: "
+                        + CharacterSave.getLastSaveError());
+            }
+        } catch (RuntimeException exception) {
+            exception.printStackTrace();
+            addEvent("SISTEMA // ERRO AO PREPARAR O SAVE: " + exception.getClass().getSimpleName()
+                    + ": " + exception.getMessage());
         }
     }
 
@@ -765,9 +888,31 @@ public final class RpgScreen extends JPanel {
         mapCard.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(DIM_GREEN, 1),
                 BorderFactory.createEmptyBorder(7, 8, 7, 8)));
-        mapCard.add(sectionHeading("> MAPA // GRADE DE 1 x 1 METRO"), BorderLayout.NORTH);
+        JPanel mapHeader = new JPanel(new BorderLayout(6, 0));
+        mapHeader.setOpaque(false);
+        mapHeader.add(sectionHeading("> MAPA // GRADE DE 1 x 1 METRO"), BorderLayout.CENTER);
+        JPanel mapControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 3, 0));
+        mapControls.setOpaque(false);
+        JButton zoomOut = createButton("−", 10);
+        JButton zoomIn = createButton("+", 10);
+        JButton zoomReset = createButton("1:1", 8);
+        for (JButton control : List.of(zoomOut, zoomIn, zoomReset)) {
+            control.setMargin(new Insets(1, 5, 1, 5));
+            control.setPreferredSize(new Dimension(29, 22));
+        }
+        zoomOut.setToolTipText("Diminuir o zoom do mapa");
+        zoomIn.setToolTipText("Aumentar o zoom do mapa");
+        zoomReset.setToolTipText("Restaurar o zoom 1:1");
+        zoomOut.addActionListener(event -> mapPanel.zoomOut());
+        zoomIn.addActionListener(event -> mapPanel.zoomIn());
+        zoomReset.addActionListener(event -> mapPanel.resetZoom());
+        mapControls.add(zoomOut);
+        mapControls.add(zoomIn);
+        mapControls.add(zoomReset);
+        mapHeader.add(mapControls, BorderLayout.EAST);
+        mapCard.add(mapHeader, BorderLayout.NORTH);
         mapCard.add(mapPanel, BorderLayout.CENTER);
-        mapCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 195));
+        mapCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 222));
         mapCard.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(mapCard);
         content.add(Box.createVerticalStrut(10));
@@ -823,17 +968,17 @@ public final class RpgScreen extends JPanel {
         return card;
     }
 
-    /** Centro: cena atual, botões de ação e registro cronológico. */
+    /** Centro: cena, ações acima do histórico e registro cronológico. */
     private JPanel createGameplayPanel() {
         gameplayTerminalPanel = new TerminalPanel("CENA // SALA 01 // CONTENÇÃO");
         TerminalPanel panel = gameplayTerminalPanel;
-        panel.setBorder(BorderFactory.createEmptyBorder(60, 16, 14, 16));
-        panel.setLayout(new BorderLayout(0, 8));
+        panel.setBorder(BorderFactory.createEmptyBorder(60, 16, 12, 16));
+        panel.setLayout(new BorderLayout(0, 7));
 
-        JPanel scenePanel = new JPanel(new BorderLayout(0, 8));
+        JPanel scenePanel = new JPanel(new BorderLayout(0, 6));
         scenePanel.setOpaque(false);
-        JLabel sceneTitle = sectionHeading("> SITUAÇÃO ATUAL");
-        scenePanel.add(sceneTitle, BorderLayout.NORTH);
+        scenePanel.setMinimumSize(new Dimension(0, 145));
+        scenePanel.add(sectionHeading("> SITUAÇÃO ATUAL"), BorderLayout.NORTH);
 
         storyText = createStyledTextPane(14);
         JScrollPane storyScroll = new JScrollPane(storyText,
@@ -841,17 +986,20 @@ public final class RpgScreen extends JPanel {
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         storyScroll.setBorder(BorderFactory.createLineBorder(DIM_GREEN, 1));
         storyScroll.getViewport().setBackground(TERMINAL_BLACK);
+        storyScroll.setMinimumSize(new Dimension(0, 0));
         styleTerminalScrollBar(storyScroll);
         scenePanel.add(storyScroll, BorderLayout.CENTER);
 
-        JPanel choiceArea = new JPanel(new BorderLayout(0, 6));
+        // As ações voltam para o miolo da tela, imediatamente acima do histórico.
+        // A altura reserva espaço para pelo menos cinco botões comuns sem rolagem.
+        JPanel choiceArea = new JPanel(new BorderLayout(0, 4));
         choiceArea.setOpaque(false);
         choiceArea.add(sectionHeading("> AÇÕES DISPONÍVEIS"), BorderLayout.NORTH);
-        // Uma coluna mantém cada ação dentro da largura disponível; o painel rola
-        // verticalmente em telas estreitas em vez de cortar os botões nas laterais.
+
         optionsPanel = new VerticalScrollablePanel();
         optionsPanel.setLayout(new BoxLayout(optionsPanel, BoxLayout.Y_AXIS));
         optionsPanel.setOpaque(false);
+        optionsPanel.setBorder(BorderFactory.createEmptyBorder(1, 2, 2, 2));
         optionsScroll = new JScrollPane(optionsPanel,
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -860,6 +1008,7 @@ public final class RpgScreen extends JPanel {
         optionsScroll.getViewport().setOpaque(false);
         optionsScroll.getViewport().setBackground(TERMINAL_BLACK);
         optionsScroll.getVerticalScrollBar().setUnitIncrement(20);
+        optionsScroll.setMinimumSize(new Dimension(0, 0));
         styleTerminalScrollBar(optionsScroll);
         optionsScroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
             @Override
@@ -868,12 +1017,13 @@ public final class RpgScreen extends JPanel {
             }
         });
         choiceArea.add(optionsScroll, BorderLayout.CENTER);
-        // Altura moderada: em telas baixas, a lista mantém rolagem própria.
-        choiceArea.setPreferredSize(new Dimension(100, 180));
-        scenePanel.add(choiceArea, BorderLayout.SOUTH);
+        choiceArea.setPreferredSize(new Dimension(100, 320));
+        choiceArea.setMinimumSize(new Dimension(0, 310));
+        choiceArea.setMaximumSize(new Dimension(Integer.MAX_VALUE, 350));
 
-        JPanel historyPanel = new JPanel(new BorderLayout(0, 6));
+        JPanel historyPanel = new JPanel(new BorderLayout(0, 5));
         historyPanel.setOpaque(false);
+        historyPanel.setMinimumSize(new Dimension(0, 82));
         historyPanel.add(sectionHeading("> HISTÓRICO DE EVENTOS"), BorderLayout.NORTH);
         eventLog = createStyledTextPane(12);
         JScrollPane historyScroll = new JScrollPane(eventLog,
@@ -881,15 +1031,25 @@ public final class RpgScreen extends JPanel {
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         historyScroll.setBorder(BorderFactory.createLineBorder(DIM_GREEN, 1));
         historyScroll.getViewport().setBackground(TERMINAL_BLACK);
+        historyScroll.setMinimumSize(new Dimension(0, 0));
         styleTerminalScrollBar(historyScroll);
         historyPanel.add(historyScroll, BorderLayout.CENTER);
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scenePanel, historyPanel);
-        split.setResizeWeight(0.70);
-        split.setDividerLocation(0.70);
-        split.setDividerSize(5);
+        // A metade inferior contém ações primeiro e histórico logo abaixo.
+        JPanel actionAndHistory = new JPanel(new BorderLayout(0, 6));
+        actionAndHistory.setOpaque(false);
+        actionAndHistory.setMinimumSize(new Dimension(0, 398));
+        actionAndHistory.add(choiceArea, BorderLayout.NORTH);
+        actionAndHistory.add(historyPanel, BorderLayout.CENTER);
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                scenePanel, actionAndHistory);
+        split.setResizeWeight(0.42);
+        split.setDividerLocation(0.42);
+        split.setDividerSize(4);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setOpaque(false);
+        split.setMinimumSize(new Dimension(0, 0));
         panel.add(split, BorderLayout.CENTER);
         return panel;
     }
@@ -922,12 +1082,9 @@ public final class RpgScreen extends JPanel {
                 + character.traumaDescription));
         details.add(Box.createVerticalStrut(9));
 
-        StringBuilder attributes = new StringBuilder();
-        for (int i = 0; i < character.statNames.length; i++) {
-            int value = i < character.statValues.length ? character.statValues[i] : 0;
-            attributes.append(String.format("%-16s %d%n", character.statNames[i], value));
-        }
-        details.add(createInfoCard("> ATRIBUTOS", attributes.toString()));
+        attributeSheetText = createDynamicTextArea(Math.max(3, character.statNames.length));
+        attributeSheetText.setText(buildAttributeSheetText());
+        details.add(createDynamicInfoCard("> ATRIBUTOS", attributeSheetText));
         details.add(Box.createVerticalStrut(9));
 
         skillSheetText = createDynamicTextArea(Math.max(3, character.skillNames.length));
@@ -1019,10 +1176,22 @@ public final class RpgScreen extends JPanel {
         return skills.toString();
     }
 
+    private String buildAttributeSheetText() {
+        StringBuilder attributes = new StringBuilder();
+        for (int i = 0; i < character.statNames.length; i++) {
+            attributes.append(String.format("%-16s %d%n", character.statNames[i], getStatValue(character.statNames[i])));
+        }
+        return attributes.toString();
+    }
+
     private void refreshSkillSheet() {
         if (skillSheetText != null) {
             skillSheetText.setText(buildSkillSheetText());
             skillSheetText.setCaretPosition(0);
+        }
+        if (attributeSheetText != null) {
+            attributeSheetText.setText(buildAttributeSheetText());
+            attributeSheetText.setCaretPosition(0);
         }
     }
 
@@ -1176,7 +1345,7 @@ public final class RpgScreen extends JPanel {
 
     private int getWeaponDie(String weapon) {
         switch (weapon) {
-            case "Bastão de choque": return 10;
+            case "Bastão de choque": return 8;
             case "Faca": return 7;
             case "Canivete": return 6;
             default: return 4;
@@ -1220,9 +1389,43 @@ public final class RpgScreen extends JPanel {
                 BorderFactory.createLineBorder(DIM_GREEN, 1),
                 BorderFactory.createEmptyBorder(8, 9, 8, 9)));
         card.add(sectionHeading(titleText), BorderLayout.NORTH);
-        card.add(body, BorderLayout.CENTER);
+
+        if (titleText != null && titleText.contains("SITUAÇÃO DO JOGADOR")) {
+            JScrollPane bodyScroll = new JScrollPane(body,
+                    JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                    JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            bodyScroll.setBorder(BorderFactory.createEmptyBorder());
+            bodyScroll.setOpaque(false);
+            bodyScroll.getViewport().setOpaque(false);
+            bodyScroll.getViewport().setBackground(TERMINAL_BLACK);
+            bodyScroll.setPreferredSize(new Dimension(100, 112));
+            bodyScroll.setMinimumSize(new Dimension(0, 84));
+            bodyScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 112));
+            styleTerminalScrollBar(bodyScroll);
+            card.add(bodyScroll, BorderLayout.CENTER);
+            card.setPreferredSize(new Dimension(100, 155));
+            card.setMinimumSize(new Dimension(0, 135));
+            card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 180));
+        } else if (titleText != null && titleText.contains("PERÍCIAS")) {
+            JScrollPane skillsScroll = new JScrollPane(body,
+                    JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                    JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            skillsScroll.setBorder(BorderFactory.createEmptyBorder());
+            skillsScroll.setOpaque(false);
+            skillsScroll.getViewport().setOpaque(false);
+            skillsScroll.getViewport().setBackground(TERMINAL_BLACK);
+            skillsScroll.setPreferredSize(new Dimension(100, 220));
+            skillsScroll.setMinimumSize(new Dimension(0, 190));
+            styleTerminalScrollBar(skillsScroll);
+            card.add(skillsScroll, BorderLayout.CENTER);
+            card.setPreferredSize(new Dimension(100, 258));
+            card.setMinimumSize(new Dimension(0, 230));
+            card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 280));
+        } else {
+            card.add(body, BorderLayout.CENTER);
+            card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 180));
+        }
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 180));
         return card;
     }
 
@@ -1381,7 +1584,11 @@ public final class RpgScreen extends JPanel {
             return;
         }
         String location = currentRoom == 1 ? "Sala de contenção / base"
-                : currentRoom == 2 ? "Sala circular / corredor direito" : "Sala 03 / laranjeira";
+                : currentRoom == 2 ? "Sala circular / corredores"
+                : currentRoom == 3 ? "Sala 03 / laranjeira"
+                : currentRoom == 4 ? "Sala 04 / caixas de ferro e janela"
+                : currentRoom == 5 ? "Sala 05 / corredor com látex"
+                : "Sala 05 / armazém";
         StringBuilder status = new StringBuilder();
         status.append("Nome: ").append(character.name)
                 .append("\nIdade: ").append(character.age)
@@ -1396,18 +1603,40 @@ public final class RpgScreen extends JPanel {
         if (infectionGraceDays > 0) {
             status.append("\nMente resiliente: +").append(infectionGraceDays).append(" dia");
         }
+        if (leftDoorCodeFound && !leftDoorUnlocked) {
+            status.append("\nCódigo da porta esquerda: 0189");
+        }
+        if (currentRoom == 4 && fourthRoomBoxesInspected) {
+            status.append("\nCaixas de ferro: ").append(fourthRoomLootCollected)
+                    .append("/2 abertas; ").append(fourthRoomBoxAttempts).append(" tentativas");
+        }
+        if (currentRoom == 5) {
+            status.append("\nCaixas pequenas: ").append(room5SmallCratesSearched ? "vasculhadas" : "não vasculhadas");
+            status.append("\nComputador: ").append(room5ComputerCollected ? "retirado" : room5ComputerBroken ? "quebrado" : "disponível");
+        }
+        if (currentRoom == 6) {
+            status.append("\nBusca do armazém: ").append(room5WarehouseCrateSearches).append("/5");
+            status.append("\nPapelão do armazém: ").append(room5WarehouseBoxDisassemblies).append("/5");
+        }
+        if (temporaryMaxEnergyBonus > 0) {
+            status.append("\nEnergia máxima temporária: +").append(temporaryMaxEnergyBonus)
+                    .append(" até o Dia ").append(temporaryMaxEnergyBonusExpiresDay).append(".");
+        }
         status.append("\nDia: ").append(currentDay);
         if (improvisedArmorActive) {
             status.append("\nArmadura: infecção absorvida ")
                     .append(armorInfectionAbsorbed).append("/15%, dano recebido ")
                     .append(armorPhysicalDamageTaken).append("/2.");
+        } else if (armorInfectionAbsorbed != 0 || armorPhysicalDamageTaken != 0) {
+            armorInfectionAbsorbed = 0;
+            armorPhysicalDamageTaken = 0;
         }
         if (cardboardShieldActive) {
             status.append("\nEscudo: infecção absorvida ")
                     .append(shieldInfectionAbsorbed).append("/20%, dano bloqueado ")
                     .append(shieldPhysicalDamageAbsorbed).append("/3.");
         }
-        if (inCombat && currentEnergy * 5 < character.maxEnergy) {
+        if (inCombat && currentEnergy * 5 < getMaxEnergy()) {
             status.append("\nExaustão: teste após turno inimigo (dificuldade > ")
                     .append(exhaustionDifficulty).append(").");
         }
@@ -1416,6 +1645,12 @@ public final class RpgScreen extends JPanel {
         if (inCombat) {
             status.append("\n").append(isKnightCombat() ? "Knight Latex: " : "Gosma: ")
                     .append(gooEnemyHp).append(isKnightCombat() ? "/28 HP" : "/14 HP");
+            if (isKnightCombat()) {
+                int woundBonus = getKnightWoundDiceBonus();
+                if (woundBonus > 0) {
+                    status.append("\nFerimentos do Knight: +").append(woundBonus).append(" no dado");
+                }
+            }
             if (knightGrabbed) {
                 status.append("\nKnight Latex: agarrando você (8 de dano para soltar)");
                 status.append("\nInfecção pelo agarro no último turno: +")
@@ -1428,13 +1663,17 @@ public final class RpgScreen extends JPanel {
         situationText.setCaretPosition(0);
         if (mapPanel != null) {
             mapPanel.setMapState(currentRoom, secondRoomVisited, thirdRoomVisited,
-                    leftDoorInvestigated, rightDoorInvestigated || rightDoorOpened);
+                    leftDoorInvestigated, rightDoorInvestigated || rightDoorOpened, leftDoorUnlocked,
+                    room5Visited, room5WarehouseVisited);
         }
         if (gameplayTerminalPanel != null) {
             gameplayTerminalPanel.setHeader(currentRoom == 1
                     ? "CENA // SALA 01 // CONTENÇÃO"
                     : currentRoom == 2 ? "CENA // SALA 02 // LABORATÓRIO CIRCULAR"
-                    : "CENA // SALA 03 // LARANJEIRA");
+                    : currentRoom == 3 ? "CENA // SALA 03 // LARANJEIRA"
+                    : currentRoom == 4 ? "CENA // SALA 04 // CAIXAS DE FERRO"
+                    : currentRoom == 5 ? "CENA // SALA 05 // CORREDOR DE LÁTEX"
+                    : "CENA // SALA 05 // ARMAZÉM DE CAIXAS");
         }
     }
 
@@ -1455,6 +1694,8 @@ public final class RpgScreen extends JPanel {
             }
             if ("Garrafa de álcool 200g".equals(entry.getKey())) {
                 builder.append("Garrafa de álcool: ").append(entry.getValue()).append("g");
+            } else if ("Saco de algodão 500g".equals(entry.getKey())) {
+                builder.append(formatCottonWeight(entry.getValue()));
             } else {
                 builder.append(entry.getKey());
                 if (entry.getValue() > 1) {
@@ -1464,6 +1705,17 @@ public final class RpgScreen extends JPanel {
         }
         inventoryText.setText(builder.toString());
         inventoryText.setCaretPosition(0);
+    }
+
+    private String formatCottonWeight(int bags) {
+        int grams = Math.max(0, bags) * 500;
+        if (grams >= 1000 && grams % 1000 == 0) {
+            return "Saco de algodão " + (grams / 1000) + "Kg";
+        }
+        if (grams >= 1000) {
+            return "Saco de algodão " + (grams / 1000) + "," + ((grams % 1000) / 100) + "Kg";
+        }
+        return "Saco de algodão " + grams + "g";
     }
 
     private void addItem(String itemName, int amount) {
@@ -1568,6 +1820,7 @@ public final class RpgScreen extends JPanel {
 
         String info = "Garrafa de álcool 200g".equals(itemName)
                 ? "Garrafa de álcool  [" + quantity + "g]"
+                : "Saco de algodão 500g".equals(itemName) ? formatCottonWeight(quantity)
                 : itemName + (quantity > 1 ? "  x" + quantity : "");
         JLabel name = new JLabel(info);
         name.setFont(rpgFont(13, Font.BOLD));
@@ -1600,11 +1853,17 @@ public final class RpgScreen extends JPanel {
             actionLabel = "BEBER";
             action = () -> useOrangeJuice(dialog, openedDuringCombat);
         } else if ("Livro de medicina".equals(itemName)) {
-            actionLabel = "LER UMA PARTE  [9 ENERGIA]";
+            actionLabel = medicineBookBonus >= 1 ? "LIVRO JÁ LIDO" : "LER UMA PARTE  [9 ENERGIA]";
             action = () -> useMedicineBook(dialog, openedDuringCombat);
         } else if ("Avião de papel".equals(itemName)) {
             actionLabel = "USAR AVIÃO DE PAPEL";
             action = () -> usePaperAirplane(dialog, openedDuringCombat);
+        } else if ("Latinha de comida lacrada".equals(itemName)) {
+            actionLabel = "ABRIR E CONSUMIR";
+            action = () -> useCannedFood(dialog, openedDuringCombat);
+        } else if ("Peso de academia".equals(itemName) && currentRoom == 1 && baseUnlocked && !inCombat) {
+            actionLabel = "TREINAR  [" + gymWeightUses + "/5]";
+            action = () -> useGymWeight(dialog);
         } else if ("Cartão de acesso nível 2".equals(itemName)
                 && currentRoom == 1 && !doorUnlocked && !inCombat) {
             actionLabel = "USAR CARTÃO";
@@ -1617,15 +1876,19 @@ public final class RpgScreen extends JPanel {
             boolean canUseDuringCurrentCombatState = !openedDuringCombat
                     || (!enemyTurnPending && !combatInputLocked);
             boolean hasEffect = !"Desinfetante".equals(itemName) || currentInfection > 0;
-            boolean enoughEnergy = !"Livro de medicina".equals(itemName) || currentEnergy > 9;
+            boolean enoughEnergy = !"Livro de medicina".equals(itemName) || currentEnergy >= 9;
+            boolean bookAlreadyRead = "Livro de medicina".equals(itemName) && medicineBookBonus >= 1;
             boolean correctContext = !"Avião de papel".equals(itemName) || (openedDuringCombat && inCombat);
-            use.setEnabled(canUseDuringCurrentCombatState && hasEffect && enoughEnergy && correctContext);
+            use.setEnabled(canUseDuringCurrentCombatState && hasEffect && enoughEnergy
+                    && correctContext && !bookAlreadyRead);
             if (!canUseDuringCurrentCombatState) {
                 use.setToolTipText("Aguarde seu próximo turno para usar um item.");
             } else if (!hasEffect) {
                 use.setToolTipText("Você não possui infecção para remover.");
             } else if (!enoughEnergy) {
-                use.setToolTipText("É necessário ter mais de 9 de energia para ler.");
+                use.setToolTipText("É necessário ter pelo menos 9 de energia para ler.");
+            } else if (bookAlreadyRead) {
+                use.setToolTipText("Você já concluiu a leitura deste livro e recebeu +1 em Medicina.");
             } else if (!correctContext) {
                 use.setToolTipText("O avião de papel só pode ser usado durante uma luta.");
             }
@@ -1694,8 +1957,10 @@ public final class RpgScreen extends JPanel {
         switch (itemName) {
             case "Laranjas": return "Comida improvisada. Recupera 5 de energia ao comer; em combate, consumir ocupa seu turno.";
             case "Lanterna": return "Uma lanterna portátil. Pode ajudar a enxergar áreas sem iluminação.";
-            case "Livro de medicina": return "Um livro que pode te ajudar a cuidar melhor dos seus machucados, ou a retirar a infecção com mais facilidade. Cada leitura custa 9 de energia; progresso atual: "
-                    + medicineBookReadProgress + "/3 partes para ganhar +1 em Medicina. Bônus acumulado: +" + medicineBookBonus + ".";
+            case "Livro de medicina": return medicineBookBonus >= 1
+                    ? "Você concluiu a leitura deste livro. O estudo garantiu +1 em Medicina; não há mais conteúdo útil para aprender aqui."
+                    : "Um livro que pode te ajudar a cuidar melhor dos seus machucados ou retirar a infecção com mais facilidade. Cada parte custa 9 de energia; progresso: "
+                    + medicineBookReadProgress + "/3. Ao concluir, você recebe +1 em Medicina uma única vez.";
             case "Papéis": return "Folhas e anotações que podem servir como material para algumas receitas.";
             case "Avião de papel": return "Um avião de papel improvisado. Durante uma luta, pode distrair o inimigo por um turno. O teste usa 1d20 + Pontaria.";
             case "Papelão": return "Papelão solto, útil para manipular a gosma ou improvisar proteções simples.";
@@ -1703,9 +1968,12 @@ public final class RpgScreen extends JPanel {
             case "Cacos de plástico": return "Fragmentos rígidos da cápsula. Podem ajudar a retirar gosma ou improvisar ferramentas.";
             case "Faca": return "Uma faca de laboratório. Arma de combate que causa 1d7 de dano, além do bônus de Força.";
             case "Canivete": return "Um canivete simples. Arma de combate que causa 1d6 de dano, além do bônus de Força.";
-            case "Bastão de choque": return "Um bastão elétrico. Arma de combate que causa 1d10 de dano, além do bônus de Força.";
+            case "Bastão de choque": return "Um bastão elétrico. Arma de combate que causa 1d8 de dano, além do bônus de Força.";
             case "Seringa de látex": return "Uma seringa suspeita, carregada com látex. Pode ser usada para ameaçar humanos, caso ainda encontre algum.";
-            case "Saco de algodão 500g": return "Um saco com meio quilo de algodão. Pode servir como travesseiro improvisado e garantir +3 de energia ao dormir.";
+            case "Saco de algodão 500g": return "Cada saco contém 500g de algodão. O total aparece somado no inventário; quando usado como travesseiro, garante +3 de energia ao dormir.";
+            case "Latinha de comida lacrada": return "Ao abrir e consumir, recupera 14 de energia e concede +3 de energia máxima pelos próximos 3 dias.";
+            case "Peso de academia": return "Pode ser usado somente na base. Após 5 sessões de treino, quebra e permite aprimorar permanentemente Força, Resistência ou Atletismo em +1.";
+            case "Computador de laboratório": return "Um computador retirado do laboratório e levado até sua base. Ainda não há como montá-lo ou utilizá-lo.";
             case "Cartão de acesso nível 2": return "Um cartão que tem acesso a poucas salas, mas ainda pode ser útil dependendo do setor a qual você está.";
             case "Pano limpo": return "Um pano usado para limpar as coisas utilizadas em testes. Também pode servir no preparo de desinfetante.";
             case "Pedaços de tecido": return "Pedaços de roupas e panos rasgados. Dois pedaços podem substituir um pano limpo no preparo de desinfetante.";
@@ -1715,7 +1983,7 @@ public final class RpgScreen extends JPanel {
             case "Lockpick improvisado": return "Uma ferramenta frágil feita de plástico ou metal. Pode tentar abrir algumas portas ou caixas, mas o uso errado pode machucar você.";
             case "Armadura improvisada": return "Uma proteção de papelão. Concede +2 HP e absorve até 15 pontos de infecção antes de ficar inutilizável. Quebra após você receber 2 de dano físico no total.";
             case "Escudo de papelão": return "Isso pode servir por um breve período de tempo, é melhor ter do que não ter... Ao defender, bloqueia dano e infecção até absorver 3 de dano ou 20 pontos de infecção.";
-            case "Cama de algodão": return "Melhor que apenas um simples travesseiro... Ao dormir nela, a energia recuperada recebe multiplicador de 1,2x e +2 adicionais; também recupera +2 HP.";
+            case "Cama de algodão": return "Melhor que apenas um simples travesseiro... Ao dormir nela, a energia recuperada pelo dado recebe multiplicador de 1,2x e +2 adicionais; também recupera +2 HP.";
             case "Recipiente": return "Um frasco de vidro vazio, adequado para misturar e guardar uma pequena quantidade de suco.";
             case "Suco de laranja": return "Uma mistura improvisada de laranjas. Recupera entre 12 e 22 de energia, dependendo da Destreza e do resultado do preparo.";
             default: return "Item armazenado.";
@@ -1723,7 +1991,7 @@ public final class RpgScreen extends JPanel {
     }
 
     private void useMedicineBook(JDialog dialog, boolean openedDuringCombat) {
-        if (!hasItem("Livro de medicina")) return;
+        if (!hasItem("Livro de medicina") || medicineBookBonus >= 1) return;
         dialog.dispose();
         if (!spendEnergy(9, "ler uma parte do Livro de medicina")) return;
 
@@ -1731,11 +1999,10 @@ public final class RpgScreen extends JPanel {
         String result;
         if (medicineBookReadProgress >= 3) {
             medicineBookReadProgress = 0;
-            medicineBookBonus++;
+            medicineBookBonus = 1;
             result = "Você termina de estudar as três partes e finalmente entende melhor algumas técnicas médicas. "
-                    + "Sua perícia Medicina aumentou em **+1**! Bônus acumulado do livro: **+" + medicineBookBonus + "**.";
-            addEvent("LIVRO DE MEDICINA // Três leituras concluídas. Medicina recebeu **+1** permanente. Bônus do livro: +"
-                    + medicineBookBonus + ".");
+                    + "Sua perícia Medicina aumentou em **+1**! Você aproveitou tudo o que este livro tinha a ensinar.";
+            addEvent("LIVRO DE MEDICINA // Leitura concluída. Medicina recebeu **+1** permanente. Este livro não pode conceder outro bônus.");
         } else {
             result = "Você lê mais uma parte do livro e aprende alguns procedimentos úteis. "
                     + "Progresso para melhorar Medicina: **" + medicineBookReadProgress + "/3**. "
@@ -1759,7 +2026,7 @@ public final class RpgScreen extends JPanel {
         dialog.dispose();
         removeItem("Laranjas", 1);
         int before = currentEnergy;
-        currentEnergy = clamp(currentEnergy + 5, 0, character.maxEnergy);
+        currentEnergy = clamp(currentEnergy + 5, 0, getMaxEnergy());
         int recovered = currentEnergy - before;
         updateStatusDisplay();
         String result = "Você descasca a laranja e come alguns pedaços. Ela tem um gosto "
@@ -1793,6 +2060,7 @@ public final class RpgScreen extends JPanel {
         int medicine = getSkillValue("Medicina");
         int totalRemoval = Math.min(currentInfection, baseRemoval + selfControl + medicine);
         currentInfection = Math.max(0, currentInfection - totalRemoval);
+        if (currentInfection == 0) room5LatexInfectionCause = false;
         updateStatusDisplay();
         String result = "Você utiliza o desinfetante com cuidado. Ele remove **" + totalRemoval
                 + "% de infecção** (" + rate + "% da infecção atual + Autocontrole "
@@ -1814,24 +2082,163 @@ public final class RpgScreen extends JPanel {
         }
         dialog.dispose();
         removeItem("Suco de laranja", 1);
+        addItem("Recipiente", 1);
         int die = rollDie(20);
         int dexterity = getStatModifier("Destreza");
         int rolled = die + dexterity;
         int recovery = clamp(rolled, 12, 22);
         int before = currentEnergy;
-        currentEnergy = clamp(currentEnergy + recovery, 0, character.maxEnergy);
+        currentEnergy = clamp(currentEnergy + recovery, 0, getMaxEnergy());
         int actual = currentEnergy - before;
         updateStatusDisplay();
         setStory("INVENTÁRIO // SUCO DE LARANJA", "Você bebe o suco improvisado. O sabor é estranho, "
-                + "mas a mistura parece funcionar. Energia recuperada: **" + actual + "**.");
+                + "mas a mistura parece funcionar. Energia recuperada: **" + actual
+                + "**. Você guarda o recipiente vazio para reutilizá-lo.");
         addEvent("INVENTÁRIO // Suco: 1d20 (" + die + ") + modificador de Destreza (" + formatSigned(dexterity)
                 + ") = " + rolled + "; recuperação ajustada para " + recovery
-                + ". Energia efetivamente recuperada: **" + actual + "**.");
+                + ". Energia efetivamente recuperada: **" + actual + "**. O recipiente vazio voltou ao inventário.");
         if (openedDuringCombat && inCombat) {
             finishPlayerTurn();
         } else {
             rebuildRoomOptions();
         }
+    }
+
+    private void useCannedFood(JDialog dialog, boolean openedDuringCombat) {
+        if (!hasItem("Latinha de comida lacrada") || gameOver) return;
+        if (openedDuringCombat && (!inCombat || enemyTurnPending || combatInputLocked)) return;
+        if (dialog != null) dialog.dispose();
+        removeItem("Latinha de comida lacrada", 1);
+        int beforeEnergy = currentEnergy;
+        temporaryMaxEnergyBonus += 3;
+        temporaryMaxEnergyBonusExpiresDay = Math.max(
+                temporaryMaxEnergyBonusExpiresDay, currentDay + 3);
+        currentEnergy = clamp(currentEnergy + 14, 0, getMaxEnergy());
+        int recovered = currentEnergy - beforeEnergy;
+        updateStatusDisplay();
+        updateSituationDisplay();
+        String result = "Você abre a latinha com cuidado e encontra comida ainda bem conservada. "
+                + "Depois de comer, você recupera **" + recovered + " de energia** e sente seu corpo "
+                + "mais disposto. Sua energia máxima recebe **+3 pelos próximos 3 dias**."
+                + "\n\nA comida parece simples, mas é uma das melhores coisas que você encontrou aqui.";
+        setStory("INVENTÁRIO // LATINHA DE COMIDA", result);
+        addEvent("INVENTÁRIO // Latinha de comida consumida. Energia recuperada: " + recovered
+                + "; energia máxima temporária +3 até o fim do Dia "
+                + temporaryMaxEnergyBonusExpiresDay + ".");
+        if (openedDuringCombat && inCombat) finishPlayerTurn();
+        else rebuildRoomOptions();
+    }
+
+    private void useGymWeight(JDialog dialog) {
+        if (currentRoom != 1 || !baseUnlocked || inCombat || gameOver
+                || !hasItem("Peso de academia") || gymWeightUpgradePending) return;
+        if (dialog != null) dialog.dispose();
+        gymWeightUses++;
+        if (gymWeightUses >= 5) {
+            removeItem("Peso de academia", 1);
+            gymWeightUses = 0;
+            gymWeightUpgradePending = true;
+            setStory("BASE // TREINO CONCLUÍDO", "Você termina sua quinta sessão com o peso de academia. "
+                    + "O equipamento finalmente se quebra, mas todo esse esforço fez seu corpo evoluir. "
+                    + "Escolha uma melhoria permanente para continuar.");
+            addEvent("TREINO // O peso de academia quebrou após 5 usos. Uma melhoria permanente está disponível.");
+            rebuildRoomOptions();
+            return;
+        }
+        setStory("BASE // TREINO COM PESO", "Você começa a levantar o peso repetidamente, sentindo seus músculos "
+                + "trabalharem. Depois de alguns minutos, termina o treino um pouco mais forte. "
+                + "Progresso: **" + gymWeightUses + "/5 usos**. O peso ainda aguenta mais "
+                + (5 - gymWeightUses) + " sessão(ões).");
+        addEvent("TREINO // Peso de academia utilizado. Progresso: " + gymWeightUses + "/5.");
+        updateSituationDisplay();
+        updateInventoryDisplay();
+        rebuildRoomOptions();
+    }
+
+    private void openGymWeightUpgradeDialog() {
+        if (!gymWeightUpgradePending || gymWeightUpgradeDialogOpen
+                || GraphicsEnvironment.isHeadless()) return;
+        gymWeightUpgradeDialogOpen = true;
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner);
+        dialog.setUndecorated(true);
+        dialog.setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+
+        JPanel root = new JPanel(new BorderLayout(10, 12));
+        root.setBackground(TERMINAL_BLACK);
+        root.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(TERMINAL_GREEN, 2),
+                BorderFactory.createEmptyBorder(16, 18, 16, 18)));
+        JTextArea title = new JTextArea("Você treinou bastante com o peso de academia. "
+                + "Seu corpo se adaptou ao esforço, escolha onde deseja ficar mais forte.");
+        title.setEditable(false);
+        title.setFocusable(false);
+        title.setLineWrap(true);
+        title.setWrapStyleWord(true);
+        title.setOpaque(false);
+        title.setForeground(TERMINAL_GREEN);
+        title.setFont(rpgFont(16, Font.BOLD));
+        title.setBorder(BorderFactory.createEmptyBorder(2, 2, 10, 2));
+        root.add(title, BorderLayout.NORTH);
+
+        JPanel choices = new JPanel();
+        choices.setOpaque(false);
+        choices.setLayout(new BoxLayout(choices, BoxLayout.Y_AXIS));
+        JLabel instruction = sectionHeading("> ESCOLHA UM APRIMORAMENTO PERMANENTE (+1)");
+        instruction.setFont(rpgFont(11, Font.PLAIN));
+        instruction.setForeground(DIM_GREEN);
+        instruction.setAlignmentX(Component.LEFT_ALIGNMENT);
+        choices.add(instruction);
+        choices.add(Box.createVerticalStrut(12));
+        addGymUpgradeButton(choices, dialog, "Força", "Aprimorar Força +1");
+        addGymUpgradeButton(choices, dialog, "Resistência",
+                "Aprimorar Resistência +1 (HP +2, energia +3, infecção máxima +2)");
+        addGymUpgradeButton(choices, dialog, "Atletismo", "Aprimorar Atletismo +1");
+        root.add(choices, BorderLayout.CENTER);
+        JLabel mandatory = new JLabel("Esta escolha é obrigatória para continuar.");
+        mandatory.setFont(rpgFont(10, Font.ITALIC));
+        mandatory.setForeground(DIM_GREEN);
+        root.add(mandatory, BorderLayout.SOUTH);
+        dialog.setContentPane(root);
+        dialog.setSize(520, 360);
+        dialog.setLocationRelativeTo(owner == null ? this : owner);
+        dialog.setVisible(true);
+        gymWeightUpgradeDialogOpen = false;
+    }
+
+    private void addGymUpgradeButton(JPanel parent, JDialog dialog,
+            String attribute, String label) {
+        JButton button = createButton("> " + label, 13);
+        button.setAlignmentX(Component.LEFT_ALIGNMENT);
+        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        button.addActionListener(event -> applyGymWeightUpgrade(attribute, dialog));
+        parent.add(button);
+        parent.add(Box.createVerticalStrut(8));
+    }
+
+    private void applyGymWeightUpgrade(String attribute, JDialog dialog) {
+        if (!gymWeightUpgradePending) return;
+        gymWeightUpgradePending = false;
+        if ("Atletismo".equals(attribute)) {
+            permanentSkillBonuses.merge("Atletismo", 1, Integer::sum);
+        } else {
+            permanentStatBonuses.merge(attribute, 1, Integer::sum);
+        }
+        refreshSkillSheet();
+        updateStatusDisplay();
+        updateSituationDisplay();
+        String extraCapacity = "Resistência".equals(attribute)
+                ? " Seus limites aumentaram: **HP máximo +2**, **energia máxima +3** e **infecção máxima +2**."
+                : "";
+        setStory("PROGRESSO // TREINO APRIMORADO", "Após cinco sessões com o peso de academia, "
+                + "você desenvolveu melhor **" + attribute + "**. O atributo/perícia recebeu **+1 permanentemente**."
+                + extraCapacity);
+        addEvent("PROGRESSÃO // Treino com peso de academia: " + attribute + " recebeu +1 permanente."
+                + ("Resistência".equals(attribute)
+                        ? " HP máximo +2; energia máxima +3; infecção máxima +2." : ""));
+        if (dialog != null) dialog.dispose();
+        rebuildRoomOptions();
     }
 
     private void usePaperAirplane(JDialog dialog, boolean openedDuringCombat) {
@@ -1877,18 +2284,66 @@ public final class RpgScreen extends JPanel {
         enterSecondRoom(true, opening);
     }
 
+    /**
+     * A ficha inicial já contém a fórmula base de HP. Cada ponto de Resistência
+     * adquirido durante a campanha acrescenta mais 2 ao máximo; recompensas
+     * permanentes e bônus de armadura continuam sendo aplicados separadamente.
+     */
     private int getMaxHp() {
-        return character.maxHp + (improvisedArmorActive ? 2 : 0);
+        int resistanceUpgrades = permanentStatBonuses.getOrDefault("Resistência", 0);
+        return character.maxHp + Math.max(0, resistanceUpgrades) * 2
+                + permanentMaxHpBonus + (improvisedArmorActive ? 2 : 0);
+    }
+
+    /**
+     * A ficha inicial já inclui 6 + (Resistência * 3) + Destreza + bônus da
+     * progressão. Aqui entram somente os pontos de atributo ganhos depois que
+     * a campanha começou, além das recompensas permanentes/temporárias.
+     */
+    private int getMaxEnergy() {
+        int resistanceUpgrades = permanentStatBonuses.getOrDefault("Resistência", 0);
+        int dexterityUpgrades = permanentStatBonuses.getOrDefault("Destreza", 0);
+        return character.maxEnergy + Math.max(0, resistanceUpgrades) * 3
+                + Math.max(0, dexterityUpgrades) + permanentMaxEnergyBonus
+                + temporaryMaxEnergyBonus;
+    }
+
+    /**
+     * A ficha inicial já inclui 100 + (Autocontrole * 5) + (Resistência * 2).
+     * Aprimoramentos feitos durante a campanha acrescentam apenas a diferença,
+     * evitando contar novamente os atributos originais da criação.
+     */
+    private int getMaxInfection() {
+        int selfControlUpgrades = permanentSkillBonuses.getOrDefault("Autocontrole", 0);
+        int resistanceUpgrades = permanentStatBonuses.getOrDefault("Resistência", 0);
+        return character.maxInfection + Math.max(0, selfControlUpgrades) * 5
+                + Math.max(0, resistanceUpgrades) * 2;
+    }
+
+    private String grantKnightVictoryBonus() {
+        if (knightVictoryBonusGranted) return "";
+        knightVictoryBonusGranted = true;
+        permanentMaxHpBonus += 1;
+        permanentMaxEnergyBonus += 2;
+        currentHp = clamp(currentHp + 1, 0, getMaxHp());
+        currentEnergy = clamp(currentEnergy + 2, 0, getMaxEnergy());
+        updateStatusDisplay();
+        updateSituationDisplay();
+        String reward = "\n\n**RECOMPENSA PERMANENTE:** seu corpo ficou mais resistente após o confronto. "
+                + "HP máximo **+1** e energia máxima **+2**. Você também recuperou 1 HP e 2 de energia.";
+        addEvent("RECOMPENSA // Após superar o Knight: HP máximo permanente +1; energia máxima permanente +2. "
+                + "Também recuperou 1 HP e 2 de energia.");
+        return reward;
     }
 
     private void updateStatusDisplay() {
         int maxHp = getMaxHp();
         hpValue.setText(currentHp + " / " + maxHp);
-        energyValue.setText(currentEnergy + " / " + character.maxEnergy);
-        infectionValue.setText(currentInfection + " / " + character.maxInfection);
+        energyValue.setText(currentEnergy + " / " + getMaxEnergy());
+        infectionValue.setText(currentInfection + " / " + getMaxInfection());
         hpBar.setValue(percent(currentHp, maxHp));
-        energyBar.setValue(percent(currentEnergy, character.maxEnergy));
-        infectionBar.setValue(percent(currentInfection, character.maxInfection));
+        energyBar.setValue(percent(currentEnergy, getMaxEnergy()));
+        infectionBar.setValue(percent(currentInfection, getMaxInfection()));
 
         String condition;
         if (currentHp <= 0) {
@@ -1897,7 +2352,7 @@ public final class RpgScreen extends JPanel {
             condition = "FERIMENTOS CRÍTICOS";
         } else if (currentInfection > 0) {
             condition = "INFECÇÃO DETECTADA";
-        } else if (percent(currentEnergy, character.maxEnergy) <= 20) {
+        } else if (percent(currentEnergy, getMaxEnergy()) <= 20) {
             condition = "EXAUSTO";
         } else {
             condition = "ESTÁVEL";
@@ -2025,6 +2480,11 @@ public final class RpgScreen extends JPanel {
             if (!knightSkillUpgradeDialogOpen) {
                 SwingUtilities.invokeLater(this::openKnightSkillUpgradeDialog);
             }
+        } else if (gymWeightUpgradePending) {
+            optionsPanel.add(createOptionNotice(
+                    "APRIMORAMENTO OBRIGATÓRIO // Escolha um atributo para receber +1.",
+                    TERMINAL_GREEN, 2));
+            SwingUtilities.invokeLater(this::openGymWeightUpgradeDialog);
         } else if (pendingStoryAction != null) {
             addActionOption("PROSSEGUIR", () -> {
                 Runnable next = pendingStoryAction;
@@ -2038,6 +2498,12 @@ public final class RpgScreen extends JPanel {
             rebuildSecondRoomOptions();
         } else if (currentRoom == 3) {
             rebuildThirdRoomOptions();
+        } else if (currentRoom == 4) {
+            rebuildFourthRoomOptions();
+        } else if (currentRoom == 5) {
+            rebuildFifthRoomOptions();
+        } else if (currentRoom == 6) {
+            rebuildWarehouseOptions();
         } else {
             rebuildFirstRoomOptions();
         }
@@ -2111,6 +2577,27 @@ public final class RpgScreen extends JPanel {
         if (!firstRoomContainerCollected && unlockedIdeaCrafts.contains("Suco de laranja")) {
             addActionOption("PEGAR RECIPIENTE DE VIDRO  [1/3]", this::collectFirstRoomContainer);
         }
+        if (currentInfection > 0) {
+            boolean canRemoveBodyLatex = currentEnergy > 1;
+            addActionOption("REMOVER LÁTEX DO CORPO  [3 ENERGIA / 2% + MEDICINA]",
+                    canRemoveBodyLatex,
+                    canRemoveBodyLatex
+                            ? "Escolha no pop-up quanto de energia deseja gastar (de 1 até "
+                                    + (currentEnergy - 1) + "). Cada 3 de energia removem aproximadamente 2% de infecção. Medicina só concede bônus se gastar pelo menos 30% da energia máxima ("
+                                    + Math.ceil(getMaxEnergy() * 0.30) + " de energia)."
+                            : "É necessário ter pelo menos 2 de energia para gastar 1 e manter 1 ponto restante.",
+                    this::removeLatexAtBase);
+        }
+        if ((improvisedArmorActive && armorInfectionAbsorbed > 0)
+                || (cardboardShieldActive && shieldInfectionAbsorbed > 0)) {
+            boolean canCleanEquipment = currentEnergy >= 4;
+            addActionOption("LIMPAR ESCUDO / ARMADURA  [2 ENERGIA / 1%]",
+                    canCleanEquipment,
+                    canCleanEquipment
+                            ? "Remove o látex acumulado no escudo e na armadura, usando no máximo metade da energia atual."
+                            : "É necessário ter pelo menos 4 de energia para remover 1% de látex.",
+                    this::cleanDefensiveEquipment);
+        }
         if (!ventilationSealed && gooWallPresent) {
             boolean materialAvailable = hasRemovalMaterial();
             if (!materialAvailable) {
@@ -2126,19 +2613,20 @@ public final class RpgScreen extends JPanel {
                     6, this::cleanFloorGoo);
         }
         if (!ventilationSealed) {
-            boolean hasSealMaterial = canSealVentilation();
-            String sealLabel = ventilationDismantlingCharges > 0
-                    ? "TAMPAR A VENTILAÇÃO  [5 ENERGIA + 1 CARGA]"
-                    : "TAMPAR A VENTILAÇÃO  [5 ENERGIA + 6 PAPELÃO]";
+            boolean hasSealMaterial = getFallbackVentilationCardboard() >= 6;
+            String sealLabel = "TAMPAR A VENTILAÇÃO  [5 ENERGIA + 6 PAPELÃO]";
             if (!hasSealMaterial) {
                 addActionOption(sealLabel, false,
-                        "É necessário ter uma carga de desmontagem das caixas ou 6 pedaços de papelão.",
-                        this::sealVentilation);
+                        "É necessário ter 6 pedaços de papelão.", this::sealVentilation);
             } else {
                 addEnergyActionOption(sealLabel, 5, this::sealVentilation);
             }
         }
-        addActionOption("CRAFTAR ALGO", this::openCraftHud);
+        boolean hasCraftAvailable = buildCraftRecipes().stream().anyMatch(this::canCraft);
+        addActionOption("CRAFTAR ALGO", true,
+                hasCraftAvailable ? "Há pelo menos uma receita disponível para craftar."
+                        : "Nenhuma receita pode ser craftada com os materiais e energia atuais.",
+                this::openCraftHud, hasCraftAvailable);
         if (hasRemainingIdeaCrafts()) {
             boolean available = currentDay - lastIdeaDay >= 2;
             addActionOption("PENSAR EM ALGUMA IDEIA  [1 USO A CADA 2 DIAS]", available,
@@ -2148,6 +2636,213 @@ public final class RpgScreen extends JPanel {
         }
         addActionOption(hasItem("Cama de algodão") ? "DORMIR NA CAMA DE ALGODÃO" : "DORMIR",
                 this::sleepAtBase);
+    }
+
+    private void cleanDefensiveEquipment() {
+        if (currentRoom != 1 || !baseUnlocked) return;
+        int cleanableArmorLatex = improvisedArmorActive ? armorInfectionAbsorbed : 0;
+        int cleanableShieldLatex = cardboardShieldActive ? shieldInfectionAbsorbed : 0;
+        int totalStoredLatex = cleanableArmorLatex + cleanableShieldLatex;
+        int energyBudget = currentEnergy / 2;
+        int energyCost = Math.min(energyBudget, totalStoredLatex * 2);
+        energyCost -= energyCost % 2;
+        int removedLatex = energyCost / 2;
+        if (removedLatex <= 0) {
+            showCombatNotice("ENERGIA INSUFICIENTE",
+                    "Você precisa de pelo menos 4 de energia para remover 1% de látex do equipamento.");
+            return;
+        }
+        if (!spendEnergy(energyCost, "limpar o escudo e a armadura")) return;
+        int remainingToRemove = removedLatex;
+        int shieldRemoved = Math.min(cleanableShieldLatex, remainingToRemove);
+        if (cardboardShieldActive) shieldInfectionAbsorbed -= shieldRemoved;
+        remainingToRemove -= shieldRemoved;
+        int armorRemoved = Math.min(cleanableArmorLatex, remainingToRemove);
+        if (improvisedArmorActive) armorInfectionAbsorbed -= armorRemoved;
+        String result = "Você pega e começa a arrancar o latex de seu escudo/armadura, deixando ele mais limpo e pronto para a próxima batalha, quantidade retirada: **"
+                + removedLatex + "%**.\n\n"
+                + "- Látex retirado da armadura: **" + armorRemoved + "%**\n"
+                + "- Látex retirado do escudo: **" + shieldRemoved + "%**\n"
+                + "- Energia gasta: **" + energyCost + "**.";
+        setStory("BASE // LIMPEZA DO EQUIPAMENTO", result);
+        addEvent("BASE // Você removeu " + removedLatex + "% de látex dos equipamentos (armadura: "
+                + armorRemoved + "%, escudo: " + shieldRemoved + "%). Energia gasta: " + energyCost + ".");
+        updateStatusDisplay();
+        updateSituationDisplay();
+        rebuildRoomOptions();
+    }
+
+    private void removeLatexAtBase() {
+        if (currentRoom != 1 || !baseUnlocked || currentInfection <= 0) return;
+        int maximumSpend = Math.max(0, currentEnergy - 1);
+        if (maximumSpend < 1 || GraphicsEnvironment.isHeadless()) {
+            showCombatNotice("ENERGIA INSUFICIENTE",
+                    "É necessário ter pelo menos 2 de energia para gastar 1 e manter 1 ponto restante.");
+            return;
+        }
+
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner);
+        dialog.setUndecorated(true);
+        dialog.setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+
+        JPanel root = new JPanel(new BorderLayout(12, 12));
+        root.setBackground(TERMINAL_BLACK);
+        root.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(TERMINAL_GREEN, 2),
+                BorderFactory.createEmptyBorder(16, 18, 16, 18)));
+
+        JPanel header = new JPanel(new BorderLayout(8, 0));
+        header.setOpaque(false);
+        JLabel title = sectionHeading("> REMOÇÃO DE LÁTEX // BASE");
+        title.setFont(rpgFont(17, Font.BOLD));
+        header.add(title, BorderLayout.CENTER);
+        JLabel close = new JLabel("X", SwingConstants.CENTER);
+        close.setFont(rpgFont(14, Font.BOLD));
+        close.setForeground(DIM_GREEN);
+        close.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        close.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent event) { dialog.dispose(); }
+        });
+        header.add(close, BorderLayout.EAST);
+        root.add(header, BorderLayout.NORTH);
+
+        JPanel center = new JPanel();
+        center.setOpaque(false);
+        center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
+
+        JLabel explanation = new JLabel("Escolha quanta energia deseja utilizar:");
+        explanation.setFont(rpgFont(12, Font.PLAIN));
+        explanation.setForeground(TERMINAL_GREEN);
+        explanation.setAlignmentX(Component.LEFT_ALIGNMENT);
+        center.add(explanation);
+        center.add(Box.createVerticalStrut(12));
+
+        JLabel selectedValue = new JLabel();
+        selectedValue.setFont(rpgFont(20, Font.BOLD));
+        selectedValue.setForeground(ENERGY_COLOR);
+        selectedValue.setAlignmentX(Component.CENTER_ALIGNMENT);
+        center.add(selectedValue);
+        center.add(Box.createVerticalStrut(7));
+
+        JSlider energySlider = new JSlider(1, maximumSpend, Math.min(maximumSpend,
+                Math.max(1, (int) Math.ceil(getMaxEnergy() * 0.30))));
+        energySlider.setOpaque(false);
+        energySlider.setForeground(TERMINAL_GREEN);
+        energySlider.setMajorTickSpacing(Math.max(1, maximumSpend / 5));
+        energySlider.setMinorTickSpacing(1);
+        energySlider.setPaintTicks(true);
+        energySlider.setPaintLabels(false);
+        energySlider.setSnapToTicks(true);
+        energySlider.setFocusable(false);
+        energySlider.setAlignmentX(Component.LEFT_ALIGNMENT);
+        energySlider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 48));
+        center.add(energySlider);
+
+        JPanel limits = new JPanel(new BorderLayout());
+        limits.setOpaque(false);
+        JLabel minimum = new JLabel("1 energia");
+        minimum.setFont(rpgFont(10, Font.PLAIN));
+        minimum.setForeground(DIM_GREEN);
+        JLabel maximum = new JLabel(maximumSpend + " energia");
+        maximum.setFont(rpgFont(10, Font.PLAIN));
+        maximum.setForeground(DIM_GREEN);
+        limits.add(minimum, BorderLayout.WEST);
+        limits.add(maximum, BorderLayout.EAST);
+        limits.setAlignmentX(Component.LEFT_ALIGNMENT);
+        center.add(limits);
+        center.add(Box.createVerticalStrut(12));
+
+        JLabel estimate = new JLabel();
+        estimate.setFont(rpgFont(11, Font.PLAIN));
+        estimate.setForeground(DIM_GREEN);
+        estimate.setAlignmentX(Component.LEFT_ALIGNMENT);
+        center.add(estimate);
+
+        int medicineThreshold = (int) Math.ceil(getMaxEnergy() * 0.30);
+        JLabel medicineStatus = new JLabel();
+        medicineStatus.setFont(rpgFont(11, Font.BOLD));
+        medicineStatus.setForeground(DIM_GREEN);
+        medicineStatus.setAlignmentX(Component.LEFT_ALIGNMENT);
+        center.add(Box.createVerticalStrut(5));
+        center.add(medicineStatus);
+
+        Runnable updatePreview = () -> {
+            int spend = energySlider.getValue();
+            int baseLow = (spend * 2) / 3;
+            int baseHigh = (spend * 2 + 2) / 3;
+            selectedValue.setText("ENERGIA: " + spend + " / " + currentEnergy);
+            estimate.setText("Remoção pela energia: aproximadamente " + baseLow
+                    + (baseHigh > baseLow ? "–" + baseHigh : "") + "%");
+            boolean eligible = spend >= medicineThreshold;
+            medicineStatus.setText(eligible
+                    ? "MEDICINA ATIVA  //  +" + Math.max(0, getSkillValue("Medicina")) + "%"
+                    : "MEDICINA INATIVA  //  exige " + medicineThreshold + " energia (30% do máximo)");
+            medicineStatus.setForeground(eligible ? TERMINAL_GREEN : DIM_GREEN);
+        };
+        energySlider.addChangeListener(event -> updatePreview.run());
+        updatePreview.run();
+        root.add(center, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 9, 0));
+        footer.setOpaque(false);
+        JButton cancel = createButton("> CANCELAR", 11);
+        cancel.addActionListener(event -> dialog.dispose());
+        JButton confirm = createButton("> REMOVER LÁTEX", 11);
+        confirm.addActionListener(event -> {
+            int selectedEnergy = energySlider.getValue();
+            dialog.dispose();
+            applyLatexRemoval(selectedEnergy);
+        });
+        footer.add(cancel);
+        footer.add(confirm);
+        root.add(footer, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setSize(540, 300);
+        dialog.setLocationRelativeTo(owner == null ? this : owner);
+        dialog.setVisible(true);
+    }
+
+    private void applyLatexRemoval(int energyCost) {
+        if (currentRoom != 1 || !baseUnlocked || currentInfection <= 0) return;
+        int maximumSpend = Math.max(0, currentEnergy - 1);
+        if (energyCost < 1 || energyCost > maximumSpend) return;
+        if (!spendEnergy(energyCost, "remover o látex do próprio corpo")) return;
+
+        // Conversão proporcional com arredondamento estocástico: 3 energia ≈ 2%.
+        int numerator = energyCost * 2;
+        int energyRemoval = numerator / 3;
+        int remainder = numerator % 3;
+        boolean roundedUp = remainder > 0 && RANDOM.nextInt(3) < remainder;
+        if (roundedUp) energyRemoval++;
+
+        int medicineThreshold = (int) Math.ceil(getMaxEnergy() * 0.30);
+        boolean medicineEligible = energyCost >= medicineThreshold;
+        int medicineBonus = medicineEligible ? Math.max(0, getSkillValue("Medicina")) : 0;
+        int totalRemoval = Math.min(currentInfection, energyRemoval + medicineBonus);
+        currentInfection = Math.max(0, currentInfection - totalRemoval);
+        if (currentInfection == 0) room5LatexInfectionCause = false;
+
+        String result = "Você começa a retirar o látex do próprio corpo, limpando aos poucos as partes afetadas.\n\n"
+                + "- Energia gasta: **" + energyCost + "**\n"
+                + "- Remoção pela energia: **" + energyRemoval + "%**"
+                + (roundedUp ? " (arredondamento para cima)" : "") + "\n"
+                + "- Bônus de Medicina: **+" + medicineBonus + "%**"
+                + (medicineEligible ? " (limite de 30% atingido)" : " (não aplicado: gasto abaixo de 30% da energia máxima; mínimo " + medicineThreshold + ")") + "\n"
+                + "- Infecção removida no total: **" + totalRemoval + "%**.";
+        setStory("BASE // REMOÇÃO DE LÁTEX", result);
+        addEvent("BASE // Remoção de látex: energia " + energyCost + " → " + energyRemoval
+                + "% (3 energia ≈ 2%; arredondamento " + (roundedUp ? "para cima" : "para baixo")
+                + ") + Medicina (" + medicineBonus + (medicineEligible
+                        ? "; aplicado (mínimo de " + medicineThreshold + " energia atingido)"
+                        : "; não aplicado (exigia pelo menos " + medicineThreshold + " energia, 30% do máximo)")
+                + ") = **" + totalRemoval + "%** removidos. Infecção restante: " + currentInfection + "%.");
+        updateSituationDisplay();
+        updateStatusDisplay();
+        rebuildRoomOptions();
     }
 
     private void rebuildSecondRoomOptions() {
@@ -2179,7 +2874,7 @@ public final class RpgScreen extends JPanel {
             return;
         }
         if (knightDefeated && thirdRoomVisited) {
-            addActionOption("VOLTAR À SALA 03 // LARANJEIRA", () -> {
+            addActionOption("IR À 3ª SALA / LARANJEIRA", () -> {
                 currentRoom = 3;
                 setStory("SALA 03 // LARANJEIRA", "Você retorna à sala da laranjeira e às caixas que deixou para trás.");
                 rebuildRoomOptions();
@@ -2219,6 +2914,11 @@ public final class RpgScreen extends JPanel {
         if (rightDoorInvestigated && !rightDoorOpened) {
             addActionOption("ABRIR A PORTA DA DIREITA", this::openRightDoor);
         }
+        if (leftDoorCodeFound && !leftDoorUnlocked) {
+            addActionOption("USAR CÓDIGO 0189 // ABRIR PORTA DA ESQUERDA", this::openLeftDoorWithCode);
+        } else if (leftDoorUnlocked) {
+            addActionOption("ENTRAR NA SALA DA ESQUERDA", this::enterFourthRoom);
+        }
         addActionOption(knightDefeated ? "VOLTAR À SUA BASE/PRIMEIRA SALA" : "VOLTAR À SALA ANTERIOR",
                 this::returnToFirstRoom);
     }
@@ -2231,9 +2931,471 @@ public final class RpgScreen extends JPanel {
                     "Você já pegou uma laranja hoje. Volte depois de dormir.", () -> { });
         }
         if (!thirdRoomCratesSearched) {
-            addActionOption("PROCURAR NAS CAIXAS", this::searchThirdRoomCrates);
+            addEnergyActionOption("PROCURAR NAS CAIXAS  [4 ENERGIA]", 4, this::searchThirdRoomCrates);
+        } else {
+            addActionOption("CÓDIGO ENCONTRADO NA PAREDE // 0189", false,
+                    "O código pode ser usado na porta trancada à esquerda da sala circular.", () -> { });
+            if (thirdRoomBoxDisassemblies < 2) {
+                addEnergyActionOption("DESMONTAR AS CAIXAS DE PAPELÃO  [3 ENERGIA]  ("
+                        + thirdRoomBoxDisassemblies + "/2)", 3, this::disassembleThirdRoomCardboardBoxes);
+            } else {
+                addActionOption("CAIXAS DESMONTADAS // 2/2", false,
+                        "Você já retirou todos os pedaços de papelão que conseguia dessas caixas.", () -> { });
+            }
         }
-        addActionOption("VOLTAR À SUA BASE/PRIMEIRA SALA", this::returnToFirstRoom);
+        addActionOption("VOLTAR À SALA CIRCULAR", this::returnToCircularRoomFromThird);
+    }
+
+    private void rebuildFourthRoomOptions() {
+        if (!fourthRoomBoxesInspected) {
+            addActionOption("VER AS CAIXAS TRANCADAS", this::inspectFourthRoomBoxes);
+        } else if (fourthRoomLootCollected < 2) {
+            addEnergyActionOption("TENTAR QUEBRAR A CAIXA À FORÇA  [9 ENERGIA]  [DIFICULDADE: "
+                    + fourthRoomForceDifficulty + "]", 9, this::forceOpenFourthRoomBox);
+            if (hasItem("Lockpick improvisado")) {
+                addEnergyActionOption("TENTAR ABRIR UMA CAIXA COM LOCKPICK  [2 ENERGIA]",
+                        2, this::lockpickFourthRoomBox);
+            }
+            addActionOption("CAIXAS ABERTAS // " + fourthRoomLootCollected + "/2", false,
+                    "Tentativas realizadas: " + fourthRoomBoxAttempts + ".", () -> { });
+        } else {
+            addActionOption("CAIXAS DE FERRO // 2/2 ABERTAS", false,
+                    "As duas caixas de metal deste corredor já foram abertas.", () -> { });
+        }
+        addActionOption("IR ATÉ A 5ª SALA", this::attemptNextRoomFourthWall);
+        addActionOption("VOLTAR À SALA CIRCULAR", this::returnToCircularRoomFromFourth);
+    }
+
+    private void rebuildFifthRoomOptions() {
+        addActionOption("IR PARA A PORTA DA ESQUERDA", this::enterRoom5Warehouse);
+        if (!room5ComputerCollected && !room5ComputerBroken) {
+            addEnergyActionOption("RETIRAR O COMPUTADOR  [8 ENERGIA]", 8, this::retrieveRoom5Computer);
+        } else if (room5ComputerCollected) {
+            addActionOption("COMPUTADOR // JÁ LEVADO À BASE", false,
+                    "Você já conseguiu levar um computador para sua base.", () -> { });
+        } else {
+            addActionOption("COMPUTADOR // QUEBRADO", false,
+                    "O computador caiu e foi completamente destruído.", () -> { });
+        }
+        if (!room5SmallCratesSearched) {
+            addEnergyActionOption("VASCULHAR AS CAIXAS PEQUENAS  [5 ENERGIA]", 5, this::searchRoom5SmallCrates);
+        } else {
+            addActionOption("CAIXAS PEQUENAS // JÁ VASCULHADAS", false,
+                    "Essas caixas só podiam ser vasculhadas uma vez e não podem ser desmontadas.", () -> { });
+        }
+        addActionOption("PORTA AO FINAL DO CORREDOR // FECHADA", false,
+                "A porta no fim do corredor ainda não pode ser aberta nesta etapa.", () -> { });
+        addActionOption("VOLTAR À SALA 04", this::returnToFourthFromRoom5);
+    }
+
+    private void rebuildWarehouseOptions() {
+        if (room5WarehouseCrateSearches < 5) {
+            addEnergyActionOption("LOOTEAR AS CAIXAS DO ARMAZÉM  [11 ENERGIA]  ("
+                    + room5WarehouseCrateSearches + "/5)", 11, this::searchRoom5WarehouseBoxes);
+        } else {
+            addActionOption("CAIXAS DO ARMAZÉM // 5/5 VASCULHADAS", false,
+                    "Você já vasculhou todas as caixas do armazém.", () -> { });
+        }
+        if (room5WarehouseCrateSearches >= 5 && room5WarehouseBoxDisassemblies < 5) {
+            addEnergyActionOption("DESMONTAR CAIXAS PARA PEGAR PAPELÃO  [3 ENERGIA]  ("
+                    + room5WarehouseBoxDisassemblies + "/5)", 3, this::disassembleRoom5WarehouseBoxes);
+        } else if (room5WarehouseCrateSearches >= 5) {
+            addActionOption("PAPELÃO DO ARMAZÉM // 5/5", false,
+                    "Você já retirou todo o papelão aproveitável dessas caixas.", () -> { });
+        }
+        addActionOption("VOLTAR AO CORREDOR", this::returnToRoom5Corridor);
+    }
+
+    private void returnToCircularRoomFromThird() {
+        if (currentRoom != 3) return;
+        currentRoom = 2;
+        setStory("SALA CIRCULAR // RETORNO", "Você volta para a sala circular, levando consigo o que encontrou na sala da laranjeira.");
+        addEvent("LOCAL // Você retornou da terceira sala para a sala circular.");
+        rebuildRoomOptions();
+    }
+
+    private void openLeftDoorWithCode() {
+        if (currentRoom != 2 || !leftDoorCodeFound || leftDoorUnlocked) return;
+        leftDoorInvestigated = true;
+        leftDoorUnlocked = true;
+        fourthRoomVisited = true;
+        currentRoom = 4;
+        String result = "Você coloca o código na porta e ela se abre, revelando uma nova sala, nessa sala se tem algumas *caixas de ferro com cadeados*, uma outra porta que leva reto, e por fim uma janela, deixando você ver o mundo exterior... e a visão é devastadora, quase tudo está destruído, musgo está lentamente subindo pelas casas e a natureza está adentrando a cidade, vários carros quebrados, e algumas daquelas criaturas andando lá de baixo, você estima que está no 18° Andar... isso te desmotiva, é uma longa jornada para descer, e não só isso, a sociedade que você conhecia está totalmente destruída, a melhor opção é realmente seguir em frente?..";
+        setStory("SALA 04 // JANELA PARA O EXTERIOR", result);
+        addEvent("LOCAL // Código 0189 aceito. A porta esquerda da sala circular foi aberta.");
+        updateSituationDisplay();
+        rebuildRoomOptions();
+    }
+
+    private void enterFourthRoom() {
+        if (currentRoom != 2 || !leftDoorUnlocked) return;
+        currentRoom = 4;
+        fourthRoomVisited = true;
+        setStory("SALA 04 // JANELA PARA O EXTERIOR", "Você entra novamente na sala das caixas de ferro e da janela que dá para a cidade destruída.");
+        rebuildRoomOptions();
+    }
+
+    private void returnToCircularRoomFromFourth() {
+        if (currentRoom != 4) return;
+        currentRoom = 2;
+        setStory("SALA CIRCULAR // RETORNO", "Você volta para a sala circular. A porta à esquerda continua destrancada.");
+        addEvent("LOCAL // Você retornou da quarta sala para a sala circular.");
+        rebuildRoomOptions();
+    }
+
+    private void inspectFourthRoomBoxes() {
+        if (currentRoom != 4) return;
+        fourthRoomBoxesInspected = true;
+        String result = "Elas parecem ter bastante coisas valiosas, você pode tentar quebrar elas a força, mesmo que tenha altas chances de não dar certo";
+        setStory("SALA 04 // CAIXAS DE FERRO", result);
+        addEvent("EXPLORAÇÃO // Você examinou as caixas de ferro trancadas.");
+        rebuildRoomOptions();
+    }
+
+    private void forceOpenFourthRoomBox() {
+        if (currentRoom != 4 || !fourthRoomBoxesInspected || fourthRoomLootCollected >= 2) return;
+        if (!spendEnergy(9, "tentar arrombar uma caixa de ferro")) return;
+        fourthRoomBoxAttempts++;
+        int die = rollDie(20);
+        int strength = getStatModifier("Força");
+        int athletics = getSkillValue("Atletismo");
+        int total = die + strength + athletics;
+        int difficulty = fourthRoomForceDifficulty;
+        addEvent("CAIXA DE FERRO // Força: 1d20 (" + die + ") + Força ("
+                + formatSigned(strength) + ") + Atletismo (" + athletics + ") = " + total
+                + ". Necessário: maior que " + difficulty + ".");
+        if (total > difficulty) {
+            String loot = rewardFourthRoomIronBox("Você consegue quebrar a caixa, dentro dela você encontra:");
+            fourthRoomForceDifficulty = 18;
+            setStory("SALA 04 // CAIXA ABERTA", loot);
+        } else {
+            fourthRoomForceDifficulty = Math.max(2, fourthRoomForceDifficulty - 2);
+            int damage = rollDie(3);
+            receivePhysicalDamage(damage);
+            if (gameOver) return;
+            String result = "Você chuta e joga a caixa, fazendo bastante barulho, mas ela não cede. Alguns dos seus chutes te machucam, causando "
+                    + damage + " de dano físico. A dificuldade para tentar novamente caiu para **"
+                    + fourthRoomForceDifficulty + "**.";
+            setStory("SALA 04 // CAIXA RESISTENTE", result);
+            addEvent("CAIXA DE FERRO // Falha ao forçar a caixa. Dano recebido: " + damage
+                    + " (1d3). A dificuldade foi reduzida em 2 e agora é " + fourthRoomForceDifficulty + ".");
+        }
+        updateSituationDisplay();
+        rebuildRoomOptions();
+    }
+
+    private void lockpickFourthRoomBox() {
+        if (currentRoom != 4 || !fourthRoomBoxesInspected || !hasItem("Lockpick improvisado")
+                || fourthRoomLootCollected >= 2) return;
+        if (!spendEnergy(2, "usar um lockpick em uma caixa de ferro")) return;
+        fourthRoomBoxAttempts++;
+        removeItem("Lockpick improvisado", 1);
+        int die = rollDie(20);
+        int dexterity = getStatModifier("Destreza");
+        int total = die + dexterity;
+        addEvent("CAIXA DE FERRO // Lockpick: 1d20 (" + die + ") + Destreza ("
+                + formatSigned(dexterity) + ") = " + total + ". Necessário: 12.");
+        if (total >= 12) {
+            String loot = rewardFourthRoomIronBox("Você consegue abrir o cadeado. Dentro da caixa você encontra:");
+            fourthRoomForceDifficulty = 18;
+            setStory("SALA 04 // CADEADO ABERTO", loot);
+        } else if (total >= 10) {
+            String result = "Você acaba quebrando o lockpick dentro da caixa... que merda";
+            setStory("SALA 04 // LOCKPICK QUEBRADO", result);
+            addEvent("CAIXA DE FERRO // O lockpick quebrou dentro do cadeado.");
+        } else {
+            int damage = rollDie(2);
+            receivePhysicalDamage(damage);
+            if (gameOver) return;
+            String result = "Você força o lockpick, mas ele acaba quebrando e você machuca a mão no processo, recebendo " + damage + " de dano físico";
+            setStory("SALA 04 // FALHA NO CADEADO", result);
+            addEvent("CAIXA DE FERRO // O lockpick quebrou e você recebeu " + damage + " de dano físico (1d2).");
+        }
+        updateSituationDisplay();
+        rebuildRoomOptions();
+    }
+
+    private String rewardFourthRoomIronBox(String intro) {
+        fourthRoomLootCollected = Math.min(2, fourthRoomLootCollected + 1);
+        int die = rollDie(20);
+        int luck = getStatModifier("Sorte");
+        int perception = getSkillValue("Percepção");
+        int total = die + luck + perception;
+        int lootDraws = total <= 5 ? 1 : total <= 9 ? 2 : total <= 13 ? 3 : total <= 17 ? 4 : 5;
+
+        // Itens duplicados na lista representam maior chance de aparecer.
+        List<String> improvedLoot = List.of(
+                "Laranjas", "Papéis", "Papelão", "Pedaços de tecido",
+                "Lanterna", "Lanterna", "Seringa de látex", "Seringa de látex",
+                "Saco de algodão 500g", "Saco de algodão 500g", "Pano limpo", "Pano limpo",
+                "Grampos de metal", "Grampos de metal", "Garrafa de álcool 200g",
+                "Livro de medicina", "Livro de medicina", "Desinfetante");
+
+        StringBuilder result = new StringBuilder(intro)
+                .append("\n\nTeste de loot: **1d20 (").append(die).append(") + Sorte (")
+                .append(formatSigned(luck)).append(") + Percepção (").append(perception)
+                .append(") = ").append(total).append("**. Você encontrou ")
+                .append(lootDraws).append(" item(ns):\n\n");
+        List<String> foundItems = new ArrayList<>();
+        for (int index = 0; index < lootDraws; index++) {
+            String item = improvedLoot.get(RANDOM.nextInt(improvedLoot.size()));
+            int amount;
+            switch (item) {
+                case "Laranjas": amount = randomBetween(2, 6); break;
+                case "Papéis": amount = randomBetween(8, 24); break;
+                case "Papelão": amount = randomBetween(3, 8); break;
+                case "Grampos de metal": amount = randomBetween(3, 6); break;
+                case "Pedaços de tecido": amount = randomBetween(3, 6); break;
+                case "Garrafa de álcool 200g": amount = randomBetween(100, 300); break;
+                default: amount = 1; break;
+            }
+            addItem(item, amount);
+            String display = item + (amount > 1 ? " x" + amount : "");
+            foundItems.add(display);
+            result.append("- **").append(display).append("**\n");
+        }
+        result.append("\nVocê já abriu **").append(fourthRoomLootCollected).append("/2** caixas de ferro.");
+        addEvent("LOOT // Caixa de ferro " + fourthRoomLootCollected + "/2. Teste: 1d20 (" + die
+                + ") + Sorte (" + formatSigned(luck) + ") + Percepção (" + perception + ") = "
+                + total + ". Quantidade de itens: " + lootDraws + ". Encontrados: "
+                + String.join(", ", foundItems) + ".");
+        return result.toString();
+    }
+
+    private void attemptNextRoomFourthWall() {
+        if (currentRoom != 4) return;
+        enterFifthRoom();
+    }
+
+    private void enterFifthRoom() {
+        if (currentRoom != 4) return;
+        currentRoom = 5;
+        room5Visited = true;
+        String intro = "Você abre a porta, e se depara com um corredor *cheio de poças de látex no chão*, andar nele parece arriscado, mas é uma das únicas formas de prosseguir, junto se tem *pequenas caixas na sala*, uma porta seguindo reto, e outra na parede da esquerda, e algumas mesas com... *COMPUTADORES NELAS?!*, Você precisa pegar um deles e levar até sua base urgentemente... Só que o *único problema nessa sala* é que qualquer ação que você for fazer de se movimentar vai ser perigosa...";
+        setStory("SALA 05 // CORREDOR DE LÁTEX", intro);
+        addEvent("LOCAL // Você abriu a porta da sala 05 e encontrou um corredor coberto por poças de látex e computadores abandonados.");
+        rebuildRoomOptions();
+    }
+
+    /** Teste de deslocamento da sala 05. Retorna a narrativa quando o movimento prossegue. */
+    private String room5MovementTest(String actionName) {
+        if (gameOver || (currentRoom != 5 && currentRoom != 6)) return null;
+        room5ActionTaken = true;
+        int die = rollDie(20);
+        int dexterity = getStatModifier("Destreza");
+        int acrobatics = getSkillValue("Acrobacia");
+        int stealth = getSkillValue("Furtividade");
+        int total = die + dexterity + acrobatics + stealth;
+        lastRollSummary = "Movimento na sala 05: 1d20 (" + die + ") + Destreza ("
+                + formatSigned(dexterity) + ") + Acrobacia (" + acrobatics
+                + ") + Furtividade (" + stealth + ") = " + total;
+        addEvent("MOVIMENTO PERIGOSO // " + actionName + ": 1d20 (" + die
+                + ") + Destreza (" + formatSigned(dexterity) + ") + Acrobacia ("
+                + acrobatics + ") + Furtividade (" + stealth + ") = **" + total + "**.");
+        updateSituationDisplay();
+
+        if (total <= 8) {
+            int energyLost = rollDie(8);
+            currentEnergy = Math.max(0, currentEnergy - energyLost);
+            updateStatusDisplay();
+            addEvent("SALA 05 // Você perdeu " + energyLost + " de energia ao tentar se soltar das poças.");
+            applyInfectionGain(15, "SALA 05 // A poça de látex subiu pela sua perna; você conseguiu se soltar após muito esforço.");
+            if (gameOver) return null;
+            String result = "Enquanto você caminha pela sala, você acaba pisando em uma das poças, e ela rapidamente começa a subir pela sua perna, você começa a chutar para baixo a gosma e retirar a perna, e depois de muito esforço você consegue, mas sua infecção aumentou em 15% e você perdeu "
+                    + energyLost + " de energia.\n\nTeste de movimento: **" + total
+                    + "** (resultado abaixo de 9).";
+            if (currentEnergy <= 0) {
+                triggerEnergyGameOver();
+                return null;
+            }
+            setStory("SALA 05 // POÇA DE LÁTEX", result);
+            pendingStoryAction = this::rebuildRoomOptions;
+            rebuildRoomOptions();
+            return null;
+        }
+
+        if (total <= 15) {
+            applyInfectionGain(5, "SALA 05 // Um respingo de látex atingiu você durante o deslocamento.");
+            if (gameOver) return null;
+            return "Enquanto você passa pela sala, você pisa em uma das poças, mas rapidamente tira o pé, só que infelizmente um pouco do latex respinga em você, aumentando sua infecção em 5%.\n\nTeste de movimento: **"
+                    + total + "** (resultado entre 9 e 15).";
+        }
+        return "Você consegue passar pela sala com facilidade, sem pisar em nenhuma das poças.\n\nTeste de movimento: **"
+                + total + "** (resultado acima de 15).";
+    }
+
+    private void enterRoom5Warehouse() {
+        if (currentRoom != 5) return;
+        String movement = room5MovementTest("ir até a porta da esquerda");
+        if (movement == null || gameOver) return;
+        currentRoom = 6;
+        room5WarehouseVisited = true;
+        setStory("SALA 05 // ARMAZÉM", movement + "\n\nVocê chega até a porta e entra na sala, está sala é cheia de caixas, parece um armazém, e pelo visto tem coisas diferentes nessas caixas, pode ser cansativo mas vai valer a pena tentar retirar o loot delas");
+        addEvent("LOCAL // Você entrou no armazém pela porta da esquerda do corredor de látex.");
+        rebuildRoomOptions();
+    }
+
+    private void returnToRoom5Corridor() {
+        if (currentRoom != 6) return;
+        String movement = room5MovementTest("voltar do armazém ao corredor");
+        if (movement == null || gameOver) return;
+        currentRoom = 5;
+        setStory("SALA 05 // RETORNO AO CORREDOR", movement + "\n\nVocê consegue voltar ao corredor principal da sala 05.");
+        addEvent("LOCAL // Você saiu do armazém e voltou ao corredor de látex.");
+        rebuildRoomOptions();
+    }
+
+    private void returnToFourthFromRoom5() {
+        if (currentRoom != 5) return;
+        String movement;
+        if (!room5ActionTaken) {
+            movement = "Você percebe que não chegou a fazer nada no corredor e consegue retornar pela porta sem atravessar as poças.";
+        } else {
+            movement = room5MovementTest("voltar à sala 04");
+            if (movement == null || gameOver) return;
+        }
+        currentRoom = 4;
+        setStory("SALA 04 // RETORNO", movement + "\n\nVocê consegue voltar para a sala das caixas de ferro.");
+        addEvent("LOCAL // Você retornou da sala 05 para a sala 04. "
+                + (room5ActionTaken ? "Foi necessário atravessar o corredor perigoso." : "Nenhuma ação foi feita na sala 05; nenhum teste foi necessário."));
+        rebuildRoomOptions();
+    }
+
+    private void retrieveRoom5Computer() {
+        if (currentRoom != 5 || room5ComputerCollected || room5ComputerBroken) return;
+        if (!spendEnergy(8, "retirar e carregar o computador até a base")) return;
+        String movement = room5MovementTest("se deslocar com o computador pela sala");
+        if (movement == null || gameOver) return;
+        int die = rollDie(20);
+        int strength = getStatModifier("Força");
+        int athletics = getSkillValue("Atletismo");
+        int total = die + strength + athletics;
+        String test = "\n\nTeste para retirar o computador: **1d20 (" + die + ") + Força ("
+                + formatSigned(strength) + ") + Atletismo (" + athletics + ") = " + total
+                + "**. Necessário: **14 ou mais**.";
+        addEvent("COMPUTADOR // 1d20 (" + die + ") + Força (" + formatSigned(strength)
+                + ") + Atletismo (" + athletics + ") = **" + total + "**. Necessário: 14. Energia gasta: 8.");
+        if (total >= 14) {
+            room5ComputerCollected = true;
+            baseUnlocked = true;
+            currentRoom = 1;
+            addItem("Computador de laboratório", 1);
+            setStory("SALA 05 // COMPUTADOR RECUPERADO", movement + test + "\n\nVocê retira o computador da tomada e arruma ele para leva-lo em sua base, por sorte e muita dedicação você consegue passar pela sala com o computador, e deixa ele na sua base, provavelmente vai dar um trabalho para montar ele, mas ao menos ele está aqui");
+            addEvent("INVENTÁRIO // Computador de laboratório levado para a base. Ainda não possui função.");
+        } else {
+            room5ComputerBroken = true;
+            setStory("SALA 05 // COMPUTADOR DESTRUÍDO", movement + test + "\n\nVocê retira o computador da tomada e o coloca em seus braços, e começa a levar ele até sua base, só que por azar você acaba desequilibrando e derrubando ele no chão, o quebrando completamente... você reza para que tenha outra oportunidade dessas no futuro");
+            addEvent("COMPUTADOR // O computador foi derrubado e destruído durante o transporte.");
+        }
+        rebuildRoomOptions();
+    }
+
+    private void searchRoom5SmallCrates() {
+        if (currentRoom != 5 || room5SmallCratesSearched) return;
+        if (!spendEnergy(5, "vasculhar as caixas pequenas do corredor")) return;
+        String movement = room5MovementTest("se aproximar das caixas pequenas do corredor");
+        if (movement == null || gameOver) return;
+        room5SmallCratesSearched = true;
+        String loot = generateRoom5Loot(3, false, "Você começa a vasculhar as pequenas caixas do corredor.");
+        setStory("SALA 05 // CAIXAS PEQUENAS", movement + "\n\n" + loot
+                + "\n\nVocê já vasculhou essas caixas; não há como desmontá-las nem procurar nelas novamente.");
+        addEvent("SALA 05 // As pequenas caixas do corredor foram vasculhadas uma única vez. Energia gasta: 5.");
+        rebuildRoomOptions();
+    }
+
+    private void searchRoom5WarehouseBoxes() {
+        if (currentRoom != 6 || room5WarehouseCrateSearches >= 5) return;
+        if (!spendEnergy(11, "vasculhar as caixas do armazém")) return;
+        String movement = room5MovementTest("caminhar entre as caixas do armazém");
+        if (movement == null || gameOver) return;
+        room5WarehouseCrateSearches++;
+        String loot = generateRoom5Loot(6, true, "Você decide procurar algo útil entre as caixas do armazém.");
+        String remaining = room5WarehouseCrateSearches < 5
+                ? "\n\nAinda pode vasculhar as caixas mais " + (5 - room5WarehouseCrateSearches) + " vez(es)."
+                : "\n\nVocê terminou as cinco buscas. Agora pode desmontar as caixas para retirar o papelão, até cinco vezes.";
+        setStory("SALA 05 // LOOT DO ARMAZÉM", movement + "\n\n" + loot + remaining);
+        addEvent("ARMAZÉM // Busca " + room5WarehouseCrateSearches + "/5 concluída. Energia gasta: 11.");
+        rebuildRoomOptions();
+    }
+
+    private String generateRoom5Loot(int maximumItems, boolean warehouse, String intro) {
+        int die = rollDie(20);
+        int luck = getStatModifier("Sorte");
+        int perception = getSkillValue("Percepção");
+        int total = die + luck + perception;
+        int desiredTypes = total <= 5 ? 1 : total <= 10 ? 2
+                : total <= 13 ? 3 : total <= 15 ? 4 : total <= 17 ? 5 : 6;
+        desiredTypes = Math.min(maximumItems, desiredTypes);
+        List<String> available = new ArrayList<>(List.of(
+                "Laranjas", "Papéis", "Papelão", "Pedaços de tecido"));
+        if (total >= 12 && rollPercentage(45, "chance de encontrar itens raros nas caixas da sala 05")) {
+            available.addAll(List.of("Lanterna", "Seringa de látex", "Saco de algodão 500g",
+                    "Pano limpo", "Grampos de metal", "Garrafa de álcool 200g", "Livro de medicina"));
+            if (warehouse) {
+                available.add("Latinha de comida lacrada");
+                available.add("Peso de academia");
+            }
+        }
+        if (total >= 18 && rollPercentage(12, "chance de encontrar desinfetante nas caixas da sala 05")) {
+            available.add("Desinfetante");
+        }
+        java.util.Collections.shuffle(available, RANDOM);
+        List<String> found = new ArrayList<>();
+        for (String item : available) {
+            if (found.size() >= desiredTypes) break;
+            found.add(item);
+        }
+        StringBuilder result = new StringBuilder(intro)
+                .append("\n\nTeste de loot: **1d20 (").append(die).append(") + Sorte (")
+                .append(formatSigned(luck)).append(") + Percepção (").append(perception)
+                .append(") = ").append(total).append("**. Quantidade de tipos encontrados: **")
+                .append(found.size()).append("**.\n\n");
+        if (found.isEmpty()) {
+            result.append("Você revira as caixas, mas não encontra nenhum item útil.");
+        } else {
+            for (String item : found) {
+                int amount;
+                switch (item) {
+                    case "Laranjas": amount = randomBetween(1, 5); break;
+                    case "Papéis": amount = randomBetween(5, 20); break;
+                    case "Papelão": amount = randomBetween(2, 6); break;
+                    case "Pedaços de tecido": amount = randomBetween(2, 5); break;
+                    case "Pano limpo": amount = randomBetween(1, 2); break;
+                    case "Grampos de metal": amount = randomBetween(2, 5); break;
+                    case "Desinfetante": amount = randomBetween(1, 2); break;
+                    case "Garrafa de álcool 200g": amount = randomBetween(100, 300); break;
+                    case "Latinha de comida lacrada": amount = randomBetween(1, 2); break;
+                    default: amount = 1; break;
+                }
+                addItem(item, amount);
+                String display = item + (amount > 1 ? " x" + amount : "");
+                result.append("- **").append(display).append("**\n");
+            }
+            result.append("\nVocê guarda tudo o que encontrou.");
+        }
+        return result.toString();
+    }
+
+    private void disassembleRoom5WarehouseBoxes() {
+        if (currentRoom != 6 || room5WarehouseCrateSearches < 5
+                || room5WarehouseBoxDisassemblies >= 5) return;
+        if (!spendEnergy(3, "desmontar caixas do armazém")) return;
+        String movement = room5MovementTest("se movimentar para desmontar caixas do armazém");
+        if (movement == null || gameOver) return;
+        room5WarehouseBoxDisassemblies++;
+        int die = rollDie(3);
+        int baseAmount = die + 2;
+        int luck = getStatModifier("Sorte");
+        int total = Math.max(0, baseAmount + luck);
+        addItem("Pedaços de papelão", total);
+        setStory("SALA 05 // PAPELÃO DO ARMAZÉM", movement
+                + "\n\nVocê começa a desmontar as caixas e separar o papelão para guardar.\n\n"
+                + "Papelão obtido: **" + total + "** (1d3: " + die + " + 2 + Sorte: "
+                + formatSigned(luck) + "). Restam **" + (5 - room5WarehouseBoxDisassemblies) + "** desmontagens.");
+        addEvent("ARMAZÉM // Desmontagem " + room5WarehouseBoxDisassemblies
+                + "/5. Papelão: 1d3 (" + die + ") + 2 + Sorte (" + formatSigned(luck)
+                + ") = **" + total + "**. Energia gasta: 3.");
+        rebuildRoomOptions();
     }
 
     /** HUD modal obrigatório: a campanha não pode prosseguir antes da escolha. */
@@ -2281,7 +3443,7 @@ public final class RpgScreen extends JPanel {
         addSkillUpgradeButton(choices, dialog, "Furtividade", "Furtividade", "> Aprimorar furtividade +1");
         addSkillUpgradeButton(choices, dialog, "Intuição", "Intuição", "> Aprimorar intuição +1");
         addSkillUpgradeButton(choices, dialog, "Percepção", "Percepção", "> Aprimorar percepção +1");
-        addSkillUpgradeButton(choices, dialog, "Autocontrole", "Autocontrole", "> Aprimorar autocontrole +1");
+        addSkillUpgradeButton(choices, dialog, "Autocontrole", "Autocontrole", "> Aprimorar autocontrole +1 (Infecção máxima +5)");
         root.add(choices, BorderLayout.CENTER);
 
         JLabel mandatory = new JLabel("Esta escolha é obrigatória para continuar.");
@@ -2313,10 +3475,16 @@ public final class RpgScreen extends JPanel {
         knightSkillUpgradeUsed = true;
         permanentSkillBonuses.merge(skillName, 1, Integer::sum);
         refreshSkillSheet();
+        updateStatusDisplay();
+        updateSituationDisplay();
+        String extraCapacity = "Autocontrole".equals(skillName)
+                ? " Seu limite máximo de infecção aumentou em **5 pontos**."
+                : "";
         String result = "Você reflete sobre o encontro com o Knight Latex e desenvolve melhor sua "
-                + displayName + ". A perícia recebeu **+1** permanentemente.";
+                + displayName + ". A perícia recebeu **+1** permanentemente." + extraCapacity;
         setStory("PROGRESSO // PERÍCIA APRIMORADA", result);
-        addEvent("PROGRESSÃO // Perícia " + skillName + " recebeu +1. Bônus permanente aplicado.");
+        addEvent("PROGRESSÃO // Perícia " + skillName + " recebeu +1. Bônus permanente aplicado."
+                + ("Autocontrole".equals(skillName) ? " Infecção máxima +5." : ""));
         dialog.dispose();
         rebuildRoomOptions();
     }
@@ -2333,7 +3501,9 @@ public final class RpgScreen extends JPanel {
 
     private void searchThirdRoomCrates() {
         if (currentRoom != 3 || thirdRoomCratesSearched) return;
+        if (!spendEnergy(4, "procurar nas caixas da sala 03")) return;
         thirdRoomCratesSearched = true;
+        leftDoorCodeFound = true;
         int die = rollDie(20);
         int luck = getStatModifier("Sorte");
         int perception = getSkillValue("Percepção");
@@ -2381,11 +3551,34 @@ public final class RpgScreen extends JPanel {
             result.append("\nVocê guarda tudo que conseguiu encontrar. Não há mais nada nas caixas que valha a pena procurar.");
         }
         result.append("\n\nVocê só conseguirá fazer essa busca uma vez.");
-        setStory("SALA 03 // CAIXAS", result.toString());
+        result.append("\n\nAo terminar de vasculhar as caixas, você percebe um código escrito na parede: **0189**. Talvez ele abra a porta trancada à esquerda da sala circular.");
+        setStory("SALA 03 // CAIXAS E CÓDIGO", result.toString());
+        addEvent("EXPLORAÇÃO // Código 0189 encontrado na parede da sala 03. A porta esquerda da sala circular pode ser aberta.");
         addEvent("EXPLORAÇÃO // Caixas da sala 03 vasculhadas. Loot: "
                 + (found.isEmpty() ? "nenhum" : String.join(", ", found))
                 + ". Teste: 1d20 (" + die + ") + Sorte (" + formatSigned(luck)
                 + ") + Percepção (" + perception + ") = " + total + ".");
+        rebuildRoomOptions();
+    }
+
+    private void disassembleThirdRoomCardboardBoxes() {
+        if (currentRoom != 3 || !thirdRoomCratesSearched || thirdRoomBoxDisassemblies >= 2) return;
+        if (!spendEnergy(3, "desmontar as caixas de papelão da sala 03")) return;
+        thirdRoomBoxDisassemblies++;
+        int die = rollDie(3);
+        int baseAmount = die + 2;
+        int luck = getStatModifier("Sorte");
+        int total = Math.max(0, baseAmount + luck);
+        addItem("Pedaços de papelão", total);
+        String result = "Você começa a separar as caixas atrás da árvore, arrancando pedaço por pedaço do papelão para guardar e utilizar mais tarde...\n\n"
+                + "Você conseguiu **" + total + " pedaços de papelão** (" + baseAmount
+                + " + modificador de Sorte " + formatSigned(luck) + "). Ainda pode desmontar **"
+                + (2 - thirdRoomBoxDisassemblies) + " vez(es)**.";
+        setStory("SALA 03 // DESMONTAR CAIXAS", result);
+        addEvent("EXPLORAÇÃO // Caixas de papelão da sala 03 desmontadas "
+                + thirdRoomBoxDisassemblies + "/2. Papelão: 1d3 (" + die + ") + 2 = " + baseAmount
+                + " + modificador de Sorte (" + formatSigned(luck) + ") = **" + total
+                + "**. Energia gasta: **3**.");
         rebuildRoomOptions();
     }
 
@@ -2410,7 +3603,7 @@ public final class RpgScreen extends JPanel {
                 switch (ability) {
                     case "RESPIRAR": {
                         boolean canBreathe = breathsUsed < 3 && currentHp * 2 >= getMaxHp();
-                        addActionOption("RESPIRAR  [REGENERA 1d2 + MEDICINA DE ENERGIA]", canBreathe,
+                        addActionOption("RESPIRAR  [REGENERA 1d4 + MEDICINA DE ENERGIA]", canBreathe,
                                 breathsUsed >= 3 ? "Você já usou Respirar 3 vezes nesta luta."
                                         : "Respirar exige pelo menos 50% de HP.", this::combatBreathe);
                         break;
@@ -2431,7 +3624,20 @@ public final class RpgScreen extends JPanel {
                         break;
                 }
             }
-            addActionOption("NADA...", this::combatDoNothing);
+            // "NADA..." só fica disponível quando pelo menos um slot de habilidade
+            // está vazio. Se todos os slots tiverem uma habilidade equipada, a
+            // opção não deve aparecer no menu ESPECIAL.
+            boolean hasEmptyAbilitySlot = false;
+            for (String assignedAbility : assignedAbilities) {
+                if (assignedAbility == null || assignedAbility.isBlank()
+                        || "— NENHUMA —".equals(assignedAbility)) {
+                    hasEmptyAbilitySlot = true;
+                    break;
+                }
+            }
+            if (hasEmptyAbilitySlot) {
+                addActionOption("NADA...", this::combatDoNothing);
+            }
             addActionOption("VOLTAR", () -> {
                 combatMenu = CombatMenu.MAIN;
                 rebuildRoomOptions();
@@ -2457,7 +3663,11 @@ public final class RpgScreen extends JPanel {
                 rebuildRoomOptions();
             });
             addActionOption("USAR ITENS", () -> openInventoryHud(true));
-            addActionOption("DEFENDER  [+1 ENERGIA]", this::combatDefend);
+            boolean canDefend = !(isKnightCombat() && knightGrabbed);
+            addActionOption("DEFENDER  [REGENERA 1d2 ENERGIA]", canDefend,
+                    canDefend ? "Defender reduz o próximo dano recebido."
+                            : "Você não consegue erguer a guarda enquanto o Knight Latex mantém você agarrado.",
+                    this::combatDefend);
             JButton run = createButton("> FUGIR  [BLOQUEADO]", 12);
             run.setHorizontalAlignment(SwingConstants.LEFT);
             run.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -2496,19 +3706,27 @@ public final class RpgScreen extends JPanel {
     }
 
     private void addActionOption(String label, boolean enabled, String tooltip, Runnable action) {
+        addActionOption(label, enabled, tooltip, action, true);
+    }
+
+    private void addActionOption(String label, boolean enabled, String tooltip,
+            Runnable action, boolean emphasize) {
         JButton button = createButton("> " + label, 12);
+        button.setFont(rpgFont(12, emphasize ? Font.BOLD : Font.PLAIN));
         String rawButtonText = "> " + label;
         button.putClientProperty("rpg.actionText", rawButtonText);
         button.setHorizontalAlignment(SwingConstants.LEFT);
         button.setVerticalAlignment(SwingConstants.CENTER);
         button.setAlignmentX(Component.LEFT_ALIGNMENT);
-        button.setMinimumSize(new Dimension(64, 46));
-        button.setPreferredSize(new Dimension(220, 54));
+        button.setMinimumSize(new Dimension(0, 44));
+        button.setPreferredSize(new Dimension(220, 50));
         applyActionButtonWrapping(button);
         button.setEnabled(enabled);
         button.setToolTipText(tooltip);
         button.addActionListener(event -> action.run());
         optionsPanel.add(button);
+        optionsPanel.add(Box.createVerticalStrut(5));
+        javax.swing.SwingUtilities.invokeLater(this::refreshActionButtonWrapping);
     }
 
     private void refreshActionButtonWrapping() {
@@ -2533,19 +3751,51 @@ public final class RpgScreen extends JPanel {
         Object raw = button.getClientProperty("rpg.actionText");
         if (!(raw instanceof String)) return;
         int viewportWidth = optionsScroll == null ? 220
-                : optionsScroll.getViewport().getWidth();
-        int contentWidth = Math.max(60, viewportWidth - 32);
-        String text = (String) raw;
-        button.setText(wrapButtonHtml(text, contentWidth));
+                : optionsScroll.getViewport().getExtentSize().width;
+        if (viewportWidth <= 0) viewportWidth = optionsScroll == null
+                ? 220 : optionsScroll.getWidth() - 16;
+        viewportWidth = Math.max(100, viewportWidth);
+
+        int textWidth = Math.max(48, viewportWidth - 42);
         java.awt.FontMetrics metrics = button.getFontMetrics(button.getFont());
-        int lineCount = 1;
-        for (String line : text.split("\\R", -1)) {
-            lineCount += Math.max(0, (int) Math.ceil(
-                    (double) metrics.stringWidth(line) / contentWidth) - 1);
+        List<String> wrappedLines = wrapActionText((String) raw, metrics, textWidth);
+        StringBuilder html = new StringBuilder("<html><div>");
+        for (int i = 0; i < wrappedLines.size(); i++) {
+            if (i > 0) html.append("<br>");
+            html.append(wrappedLines.get(i).replace("&", "&amp;")
+                    .replace("<", "&lt;").replace(">", "&gt;"));
         }
-        int preferredHeight = Math.max(48, 16 + lineCount * (metrics.getHeight() + 2));
-        button.setPreferredSize(new Dimension(Math.max(72, viewportWidth - 12), preferredHeight));
-        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, preferredHeight));
+        html.append("</div></html>");
+        button.setText(html.toString());
+
+        int height = Math.max(44, 16 + wrappedLines.size() * (metrics.getHeight() + 1));
+        int width = Math.max(72, viewportWidth - 2);
+        button.setMinimumSize(new Dimension(0, height));
+        button.setPreferredSize(new Dimension(width, height));
+        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
+        button.setAlignmentX(Component.LEFT_ALIGNMENT);
+    }
+
+    private List<String> wrapActionText(String text, java.awt.FontMetrics metrics, int maxWidth) {
+        List<String> result = new ArrayList<>();
+        for (String paragraph : text.split("\\R", -1)) {
+            StringBuilder line = new StringBuilder();
+            for (String word : paragraph.split("\\s+")) {
+                if (word.isEmpty()) continue;
+                String candidate = line.length() == 0 ? word : line + " " + word;
+                if (line.length() > 0 && metrics.stringWidth(candidate) > maxWidth) {
+                    result.add(line.toString());
+                    line.setLength(0);
+                    line.append(word);
+                } else {
+                    if (line.length() > 0) line.append(' ');
+                    line.append(word);
+                }
+            }
+            result.add(line.toString());
+        }
+        if (result.isEmpty()) result.add("");
+        return result;
     }
 
     /** Mensagem informativa com quebra de linha que acompanha a largura real da tela. */
@@ -2620,6 +3870,24 @@ public final class RpgScreen extends JPanel {
             startCombat(CombatOrigin.SECOND_ROOM_CHASE);
             setStory("PERSEGUIÇÃO // SALA 02", chase);
             addEvent(chase);
+            return;
+        }
+
+        if (secondRoomRandomKnightPending && !knightDefeated && !knightEncounterStarted) {
+            secondRoomRandomKnightPending = false;
+            String randomKnightScene = "Você entra na sala circular e percebe que algo grande está se movimentando perto das portas. O Knight Latex estava investigando o local e, ao notar sua presença, vira lentamente na sua direção e se prepara para avançar...";
+            addEvent("LOCAL // O Knight Latex encontrou você na sala circular após começar a investigar o laboratório.");
+            startKnightCombat(false);
+            setStory("ENCONTRO // SALA 02 // KNIGHT LATEX", randomKnightScene);
+            return;
+        }
+
+        if (secondRoomRandomGooPending && !knightEncounterStarted) {
+            secondRoomRandomGooPending = false;
+            String randomGooScene = "Você sai da sua base, e por azar do destino tem uma gosma na sala, ela parece estar investigando o local, e logo após te encontrar ela já fica animada e preparada para te infectar...";
+            startCombat(CombatOrigin.SECOND_ROOM_RANDOM);
+            setStory("ENCONTRO // SALA 02 // GOSMA", randomGooScene);
+            addEvent("LOCAL // A gosma que estava investigando a sala circular percebeu sua presença e iniciou um confronto.");
             return;
         }
 
@@ -2817,7 +4085,6 @@ public final class RpgScreen extends JPanel {
         if (currentRoom != 2 || secondRoomCrateSearches < 2 || secondRoomBoxDisassemblies >= maximumBoxDisassemblies) return;
         if (!spendEnergy(3, "desmontar as caixas de papelão")) return;
         secondRoomBoxDisassemblies++;
-        ventilationDismantlingCharges++;
         int die = rollDie(3);
         int baseAmount = die + 2;
         int luck = getStatModifier("Sorte");
@@ -2861,7 +4128,7 @@ public final class RpgScreen extends JPanel {
     private void openRightDoor() {
         if (currentRoom != 2 || !rightDoorInvestigated || rightDoorOpened || knightEncounterStarted) return;
         if (getSkillValue("Intuição") >= 1
-                && currentEnergy * 100L < character.maxEnergy * 60L) {
+                && currentEnergy * 100L < getMaxEnergy() * 60L) {
             knightEnergyWarning = true;
             setStory("PORTA DA DIREITA // PRESSENTIMENTO",
                     "Você sente que é melhor entrar na sala quando estiver bem descansado...");
@@ -2881,7 +4148,7 @@ public final class RpgScreen extends JPanel {
     private void revealKnightAtDoor() {
         rightDoorOpened = true;
         knightEncounterStarted = true;
-        String result = "Ao abrir a porta você se depara com uma *criatura*, aproximadamente 2m, feita daquela gosma estranha que se assemelha a latex, ele olha para você e começa a dar um sorriso leve, acho que *não é uma boa opção fugir* agora...";
+        String result = "Você se esgueira na porta a direita, você tenta abrir ela e supreendentemente, ela abre, você vê pelo pequeno vão que ela abriu uma sombra de 2 metros de altura... Não parece uma boa ideia entrar despreparado";
         setStory("CORREDOR // KNIGHT LATEX", result);
         addEvent("ENCONTRO // Um Knight Latex bloqueia o pequeno corredor atrás da porta direita.");
         rebuildRoomOptions();
@@ -3016,40 +4283,29 @@ public final class RpgScreen extends JPanel {
     }
 
     private boolean canSealVentilation() {
-        return ventilationDismantlingCharges > 0 || getFallbackVentilationCardboard() >= 6;
+        return getFallbackVentilationCardboard() >= 6;
     }
 
     private void sealVentilation() {
         if (ventilationSealed) return;
-        boolean usingDismantleCharge = ventilationDismantlingCharges > 0;
-        int fallbackCardboard = usingDismantleCharge ? 0 : getFallbackVentilationCardboard();
-        if (!usingDismantleCharge && fallbackCardboard < 6) {
+        if (getFallbackVentilationCardboard() < 6) {
             setStory("BASE // MATERIAL INSUFICIENTE",
-                    "Para tampar a ventilação, você precisa de uma carga de desmontagem das caixas ou de **6 pedaços de papelão**.");
+                    "Para tampar a ventilação, você precisa de **6 pedaços de papelão**.");
             rebuildRoomOptions();
             return;
         }
         if (!spendEnergy(5, "tampar a ventilação")) return;
-
-        if (usingDismantleCharge) {
-            ventilationDismantlingCharges--;
-        } else {
-            String cardboardItem = inventory.getOrDefault("Pedaços de papelão", 0) >= 6
-                    ? "Pedaços de papelão" : "Papelão";
-            removeItem(cardboardItem, 6);
-            // Se a ventilação for bloqueada antes de a ação de desmontar caixas
-            // ser liberada na segunda sala, restarão somente duas desmontagens.
-            if (secondRoomCrateSearches < 2 && secondRoomBoxDisassemblies == 0) {
-                maximumBoxDisassemblies = 2;
-            }
+        String cardboardItem = inventory.getOrDefault("Pedaços de papelão", 0) >= 6
+                ? "Pedaços de papelão" : "Papelão";
+        removeItem(cardboardItem, 6);
+        if (secondRoomCrateSearches < 2 && secondRoomBoxDisassemblies == 0) {
+            maximumBoxDisassemblies = 2;
         }
-
         ventilationSealed = true;
         String result = "Você pega várias caixas de papelão e as coloca sobre a entrada da "
                 + "ventilação. Espera não ter que abrir aquilo novamente...";
         setStory("BASE // VENTILAÇÃO TAMPADA", result);
-        addEvent("BASE // Ventilação bloqueada com caixas de papelão. Energia gasta: **5**. "
-                + (usingDismantleCharge ? "Uma carga de desmontagem foi usada." : "Foram usados 6 pedaços de papelão."));
+        addEvent("BASE // Ventilação bloqueada com 6 pedaços de papelão. Energia gasta: **5**.");
         rebuildRoomOptions();
     }
 
@@ -3072,10 +4328,14 @@ public final class RpgScreen extends JPanel {
         if (!unlockedIdeaCrafts.contains("Cama de algodão") && hasItem("Saco de algodão 500g")) {
             available.add("Cama de algodão");
         }
-        if (!unlockedIdeaCrafts.contains("Avião de papel") && hasItem("Papéis")) {
+        if (!unlockedIdeaCrafts.contains("Avião de papel") && hasPaperForAirplaneIdea()) {
             available.add("Avião de papel");
         }
         return available;
+    }
+
+    private boolean hasPaperForAirplaneIdea() {
+        return inventory.getOrDefault("Papéis", 0) > 0 || inventory.getOrDefault("Papel", 0) > 0;
     }
 
     private void thinkOfIdea() {
@@ -3202,7 +4462,7 @@ public final class RpgScreen extends JPanel {
                     && inventory.getOrDefault("Pedaços de papelão", 0) >= 4;
             case "cotton_bed": return !hasItem("Cama de algodão") && hasItem("Saco de algodão 500g")
                     && inventory.getOrDefault("Pedaços de papelão", 0) >= 10;
-            case "paper_airplane": return inventory.getOrDefault("Papéis", 0) >= 1;
+            case "paper_airplane": return hasPaperForAirplaneIdea();
             default: return false;
         }
     }
@@ -3258,9 +4518,11 @@ public final class RpgScreen extends JPanel {
             card.add(Box.createVerticalStrut(3));
             card.add(createCraftDetailLabel("DESCRIÇÃO: " + recipe.description));
             card.add(Box.createVerticalStrut(7));
+            boolean craftAvailable = canCraft(recipe);
             JButton craft = createButton("> CRAFTAR", 11);
             craft.setAlignmentX(Component.LEFT_ALIGNMENT);
-            craft.setEnabled(canCraft(recipe));
+            craft.setFont(rpgFont(11, craftAvailable ? Font.BOLD : Font.PLAIN));
+            craft.setEnabled(craftAvailable);
             craft.setToolTipText(craft.isEnabled() ? "Criar este item." : "Energia ou materiais insuficientes, ou o equipamento já foi criado.");
             craft.addActionListener(event -> craftRecipe(recipe, dialog));
             card.add(craft);
@@ -3353,7 +4615,7 @@ public final class RpgScreen extends JPanel {
                 addItem("Cama de algodão", 1);
                 break;
             case "paper_airplane":
-                removeItem("Papéis", 1);
+                removeItem(hasItem("Papéis") ? "Papéis" : "Papel", 1);
                 addItem("Avião de papel", 1);
                 break;
             default:
@@ -3376,8 +4638,8 @@ public final class RpgScreen extends JPanel {
     }
 
     private String applyNightlyInfectionProgression() {
-        if (currentInfection <= 0 || character.maxInfection <= 0) return "";
-        double infectionPercent = currentInfection * 100.0 / character.maxInfection;
+        if (currentInfection <= 0 || getMaxInfection() <= 0) return "";
+        double infectionPercent = currentInfection * 100.0 / getMaxInfection();
         if (infectionPercent < 30.0) {
             int reduction = Math.min(5, currentInfection);
             currentInfection -= reduction;
@@ -3386,7 +4648,7 @@ public final class RpgScreen extends JPanel {
             return "Sua infecção parece ter recuado um pouco durante a noite (-" + reduction + "%).";
         }
         if (infectionPercent > 61.0) {
-            int increase = Math.min(5, character.maxInfection - currentInfection);
+            int increase = Math.min(5, getMaxInfection() - currentInfection);
             currentInfection += increase;
             updateStatusDisplay();
             addEvent("INFECÇÃO // Durante a noite, a infecção avançou **" + increase + "%** por estar acima de 61%.");
@@ -3399,7 +4661,7 @@ public final class RpgScreen extends JPanel {
     private void resolveSleepAtBase() {
         if (gameOver || inCombat || currentRoom != 1 || !baseUnlocked) return;
 
-        boolean wokeTired = currentEnergy * 100L > character.maxEnergy * 80L;
+        boolean wokeTired = currentEnergy * 100L > getMaxEnergy() * 80L;
         int energyLostToFatigue = 0;
         if (wokeTired) {
             int beforeFatigue = currentEnergy;
@@ -3411,10 +4673,47 @@ public final class RpgScreen extends JPanel {
         }
 
         advanceDay();
+        String firstWeekMessage = "";
+        String firstMonthMessage = "";
+        boolean firstWeekWake = !firstWeekWakeMessageShown && currentDay >= 8;
+        boolean firstMonthWake = !firstMonthWakeMessageShown && currentDay >= 30;
+        if (firstWeekWake) {
+            firstWeekWakeMessageShown = true;
+            firstWeekMessage = "Você se levanta, já se faz uma semana desde que você está nesse laboratório, suas esperanças começam a diminuir dia por dia, mas mesmo assim você quer acreditar que ainda exista humanos vivos... Junto você começou a perceber que algumas vezes, as salas que você visitou tiveram pequenas mudanças, como pedaços de latex novos, ou a mesa sendo movimentada, você acha que as criaturas já começaram a perceber que você está aqui...";
+            addEvent("TEMPO // Uma semana se passou desde o início da campanha. As salas parecem estar mudando e as criaturas podem ter percebido sua presença.");
+        }
+        if (firstMonthWake) {
+            firstMonthWakeMessageShown = true;
+            firstMonthMessage = "Você se levanta, já faz um mês que você está aqui?... mas que merda, você sente como se cada dia sua vida estive-se em um perigo diferente, mas ao menos você está vivo, se isso realmente importa a esse nível do campeonato...";
+            // Qualquer evento de Gosma que tenha ficado pendente antes do mês é substituído pela nova fase.
+            secondRoomRandomGooPending = false;
+            addEvent("TEMPO // Um mês se passou desde o início da campanha. A partir de agora, o Knight pode investigar a sala circular.");
+        }
+        if (currentDay >= 30) {
+            secondRoomRandomGooPending = false;
+        }
+        if (currentDay > 30 && !knightDefeated && !knightEncounterStarted
+                && !secondRoomRandomKnightPending) {
+            int luckBonus = getStatModifier("Sorte");
+            int knightChance = clamp(10 + luckBonus, 0, 100);
+            if (rollPercentage(knightChance, "chance de encontrar o Knight na sala 02 após um mês")) {
+                secondRoomRandomKnightPending = true;
+                addEvent("ENCONTRO // O Knight Latex começou a investigar a sala circular. Ele aguardará sua próxima entrada na sala 02.");
+            }
+        } else if (currentDay < 30 && !firstWeekWake && firstWeekWakeMessageShown
+                && !secondRoomRandomGooPending) {
+            int luckBonus = getStatModifier("Sorte");
+            int gooChance = clamp(10 + luckBonus, 0, 100);
+            if (rollPercentage(gooChance, "chance de encontrar uma gosma na sala 02 ao acordar")) {
+                secondRoomRandomGooPending = true;
+                addEvent("ENCONTRO // Uma gosma começou a investigar a sala circular. Ela aguardará sua próxima entrada na sala 02.");
+            }
+        }
         int encounterChance = !gooWallRemoved ? 30 : (ventilationSealed ? 0 : 15);
         boolean awakened = encounterChance > 0 && rollPercentage(encounterChance, "encontro durante o sono");
-        boolean cottonBonus = hasItem("Saco de algodão 500g");
         boolean usingBed = hasItem("Cama de algodão");
+        boolean usingCottonPillow = hasItem("Saco de algodão 500g");
+        String sleepEquipmentBonusMessage = buildSleepEquipmentBonusMessage(usingBed, usingCottonPillow);
         String tiredMessage = wokeTired
                 ? "Você acorda cansado, a energia que você não gastou no seu dia anterior parece ter ido embora..."
                 : "";
@@ -3423,27 +4722,30 @@ public final class RpgScreen extends JPanel {
             int die = rollDie(6);
             int recovery = die + 2;
             if (usingBed) recovery = (int) Math.round(recovery * 1.2) + 2;
-            if (hasCharacteristic("Sono profundo")) recovery *= 2;
-            if (hasTrauma("Sono leve")) recovery /= 2;
-            if (cottonBonus) recovery += 3;
+            if (hasCharacteristic("Sono profundo")) recovery = (int) Math.round(recovery * 1.5);
+            if (hasTrauma("Sono leve")) recovery = Math.max(0, recovery - 3);
+            if (usingCottonPillow) recovery += 3;
             int before = currentEnergy;
-            currentEnergy = clamp(currentEnergy + recovery, 0, character.maxEnergy);
+            currentEnergy = clamp(currentEnergy + recovery, 0, getMaxEnergy());
             int actual = currentEnergy - before;
             updateStatusDisplay();
             String infectionMessage = applyNightlyInfectionProgression();
             refreshPersistentReroll();
-            if (currentInfection >= character.maxInfection) {
+            if (currentInfection >= getMaxInfection()) {
                 triggerInfectionGameOver();
                 saveSessionAfterSleep();
                 return;
             }
             addEvent("DESCANSO // Você foi acordado por uma criatura. Energia: 1d6 (" + die
                     + ") + 2" + (usingBed ? ", bônus da cama" : "")
-                    + (cottonBonus ? " + 3 do saco de algodão" : "")
+                    + (usingCottonPillow ? " + 3 do travesseiro de algodão" : "")
                     + " = **" + actual + "** recuperada. Nenhum HP recuperado.");
             startCombat(CombatOrigin.SLEEP);
             String wakeNarrative = "Você sente algo rastejando em suas pernas e logo dá um pulo do chão. "
                     + "Ao olhar ao redor, percebe que a ventilação está aberta e uma nova gosma está à sua frente, prestes a pular em você.";
+            if (!firstWeekMessage.isEmpty()) wakeNarrative += "\n\n" + firstWeekMessage;
+            if (!firstMonthMessage.isEmpty()) wakeNarrative += "\n\n" + firstMonthMessage;
+            if (!sleepEquipmentBonusMessage.isEmpty()) wakeNarrative += "\n\n" + sleepEquipmentBonusMessage;
             if (!tiredMessage.isEmpty()) wakeNarrative += "\n\n" + tiredMessage;
             if (!infectionMessage.isEmpty()) wakeNarrative += "\n\n" + infectionMessage;
             setStory("DESCANSO // ATAQUE NOTURNO", wakeNarrative);
@@ -3460,18 +4762,22 @@ public final class RpgScreen extends JPanel {
             energyRecovery = (int) Math.round(energyRecovery * 1.2) + 2;
             hpRecovery += 2;
         }
-        String bonus = (usingBed ? " A cama de algodão melhora seu descanso (+1,2x energia, +2 energia e +2 HP)." : "")
-                + (cottonBonus ? " O saco de algodão serviu como travesseiro (+3 energia)." : "");
+        String bonus = sleepEquipmentBonusMessage.isEmpty() ? "" : "\n\n" + sleepEquipmentBonusMessage;
         applySleepRecovery(hpRecovery, energyRecovery);
         String infectionMessage = applyNightlyInfectionProgression();
-        if (currentInfection >= character.maxInfection) {
+        if (currentInfection >= getMaxInfection()) {
             triggerInfectionGameOver();
             saveSessionAfterSleep();
             return;
         }
-        String wakeMessage = tiredMessage.isEmpty()
-                ? "Você se acomoda na base improvisada e consegue dormir por algumas horas. Ao acordar, sente-se um pouco melhor."
-                : tiredMessage;
+        String wakeMessage = !firstMonthMessage.isEmpty() ? firstMonthMessage
+                : (!firstWeekMessage.isEmpty() ? firstWeekMessage
+                : (tiredMessage.isEmpty()
+                        ? "Você se acomoda na base improvisada e consegue dormir por algumas horas. Ao acordar, sente-se um pouco melhor."
+                        : tiredMessage));
+        if ((!firstWeekMessage.isEmpty() || !firstMonthMessage.isEmpty()) && !tiredMessage.isEmpty()) {
+            wakeMessage += "\n\n" + tiredMessage;
+        }
         if (!infectionMessage.isEmpty()) wakeMessage += "\n\n" + infectionMessage;
         setStory("DESCANSO // BASE SEGURA", wakeMessage + bonus);
         addEvent("DESCANSO // Valores-base após modificadores da cama: energia 1d12 (" + energyDie + ") + 4"
@@ -4031,6 +5337,13 @@ public final class RpgScreen extends JPanel {
      */
     private void addDamageCalculationEvent(int dieSides, int adjustedDieResult,
             int strengthValue, int strengthBonus, int beforeWeakness, int finalDamage) {
+        addDamageCalculationEvent(dieSides, adjustedDieResult, strengthValue,
+                strengthBonus, beforeWeakness, finalDamage, 0);
+    }
+
+    private void addDamageCalculationEvent(int dieSides, int adjustedDieResult,
+            int strengthValue, int strengthBonus, int beforeWeakness, int finalDamage,
+            int flatBonus) {
         StringBuilder calculation = new StringBuilder();
         calculation.append("DANO // 1d").append(dieSides);
         if (hasTrauma("Condenado")) {
@@ -4040,8 +5353,11 @@ public final class RpgScreen extends JPanel {
             calculation.append(" = ").append(adjustedDieResult);
         }
         calculation.append(" + Força (").append(strengthValue).append(" - 3 = ")
-                .append(formatSigned(strengthBonus)).append(") = ")
-                .append(beforeWeakness);
+                .append(formatSigned(strengthBonus)).append(")");
+        if (flatBonus != 0) {
+            calculation.append(" + bônus de Super Chute (").append(formatSigned(flatBonus)).append(")");
+        }
+        calculation.append(" = ").append(beforeWeakness);
         if (hasTrauma("Fraqueza")) {
             calculation.append("; Fraqueza reduz 1/3: ").append(finalDamage);
         }
@@ -4070,15 +5386,15 @@ public final class RpgScreen extends JPanel {
             return;
         }
         breathsUsed++;
-        int die = rollDie(2);
+        int die = rollDie(4);
         int medicine = getSkillValue("Medicina");
         int recovery = Math.max(0, die + medicine);
-        currentEnergy = clamp(currentEnergy + recovery, 0, character.maxEnergy);
+        currentEnergy = clamp(currentEnergy + recovery, 0, getMaxEnergy());
         updateStatusDisplay();
-        String result = "Você respira fundo e tenta recuperar o fôlego. Você regenera energia com **1d2 + Medicina**. Energia recuperada: **"
-                + recovery + "** (1d2 + Medicina). Usos nesta luta: " + breathsUsed + "/3.";
+        String result = "Você respira fundo e tenta recuperar o fôlego. Você regenera energia com **1d4 + Medicina**. Energia recuperada: **"
+                + recovery + "** (1d4 + Medicina). Usos nesta luta: " + breathsUsed + "/3.";
         setStory("ESPECIAL // RESPIRAR", result);
-        addEvent("COMBATE // Respirar: 1d2 (" + die + ") + Medicina (" + medicine
+        addEvent("COMBATE // Respirar: 1d4 (" + die + ") + Medicina (" + medicine
                 + ") = " + recovery + " de energia.");
         finishPlayerTurn();
     }
@@ -4120,10 +5436,11 @@ public final class RpgScreen extends JPanel {
             return;
         }
 
-        int die = rollDie(14);
+        int die = rollDie(8);
         int strengthValue = getStatValue("Força");
         int bonus = getStrengthDamageBonus();
-        int damageBeforeWeakness = Math.max(0, die + bonus);
+        int superKickBonus = 2;
+        int damageBeforeWeakness = Math.max(0, die + bonus + superKickBonus);
         int damageAfterWeakness = applyWeaknessDamagePenalty(damageBeforeWeakness);
         int damage = damageAfterWeakness;
         if (knightHoldingPlayer) {
@@ -4131,8 +5448,8 @@ public final class RpgScreen extends JPanel {
             addEvent("KNIGHT LATEX // Enquanto mantém você agarrado, a criatura recebe 20% menos dano: "
                     + damageAfterWeakness + " → **" + damage + "**.");
         }
-        addDamageCalculationEvent(14, die, strengthValue, bonus,
-                damageBeforeWeakness, damageAfterWeakness);
+        addDamageCalculationEvent(8, die, strengthValue, bonus,
+                damageBeforeWeakness, damageAfterWeakness, superKickBonus);
         gooEnemyHp = Math.max(0, gooEnemyHp - damage);
         if (gooAttached) {
             gooDamageSinceAttachment += damage;
@@ -4146,8 +5463,8 @@ public final class RpgScreen extends JPanel {
         setStory("ESPECIAL // SUPER CHUTE", result);
         lastDamageSummary = "Super chute: " + damage + " de dano causado ao "
                 + (isKnightCombat() ? "Knight Latex." : "gosma.");
-        addEvent("COMBATE // Super chute: 1d14 (" + die + ") + Força (" + bonus
-                + ") = **" + damage + "** de dano.");
+        addEvent("COMBATE // Super chute: 1d8 (" + die + ") + Força (" + bonus
+                + ") + bônus do golpe (+2) = **" + damage + "** de dano final.");
         if (isKnightCombat()) checkKnightGrabRelease();
         else checkAttachedGooRelease();
         finishPlayerTurn();
@@ -4238,6 +5555,7 @@ public final class RpgScreen extends JPanel {
         knightStunTurns = 0;
         lastDamageSummary = "O Knight Latex desistiu e fugiu pela porta da esquerda.";
         String result = "Você derruba a criatura, ela se dissolve e passa por de baixo da porta a esquerda, fugindo de você... Ao menos você pode ver oque tem na sala a direita";
+        result += grantKnightVictoryBonus();
         setStory("COMBATE // KNIGHT LATEX // VITÓRIA", result);
         addEvent("COMBATE // Knight Latex desistiu após a conversa e fugiu por baixo da porta esquerda.");
         rebuildRoomOptions();
@@ -4290,7 +5608,13 @@ public final class RpgScreen extends JPanel {
     }
 
     private void combatDefend() {
-        currentEnergy = clamp(currentEnergy + 1, 0, character.maxEnergy);
+        if (isKnightCombat() && knightGrabbed) {
+            showCombatNotice("NÃO É POSSÍVEL DEFENDER",
+                    "O Knight Latex está mantendo você agarrado. Você precisa se soltar antes de conseguir erguer a guarda.");
+            return;
+        }
+        int energyDie = rollDie(2);
+        currentEnergy = clamp(currentEnergy + energyDie, 0, getMaxEnergy());
         defendingThisTurn = true;
         shieldDefendingThisTurn = cardboardShieldActive && hasItem("Escudo de papelão");
         updateStatusDisplay();
@@ -4298,11 +5622,11 @@ public final class RpgScreen extends JPanel {
                 ? "Defesa preparada: escudo absorverá dano e infecção até sua durabilidade acabar."
                 : "Defesa preparada: próximo dano e infecção serão reduzidos em 50%.";
         setStory("DEFESA", shieldDefendingThisTurn
-                ? "Você ergue o escudo de papelão. Enquanto ele resistir, absorverá completamente dano físico e infecção nesta defesa. Recupera **1 de energia**."
-                : "Você se protege, reduzindo em 50% o próximo dano e a próxima infecção que receber nesta rodada. Recupera **1 de energia**.");
+                ? "Você ergue o escudo de papelão. Enquanto ele resistir, absorverá completamente dano físico e infecção nesta defesa. Recupera **" + energyDie + " de energia** (1d2)."
+                : "Você se protege, reduzindo em 50% o próximo dano e a próxima infecção que receber nesta rodada. Recupera **" + energyDie + " de energia** (1d2).");
         addEvent(shieldDefendingThisTurn
-                ? "COMBATE // Defesa com escudo: absorção total dentro da durabilidade. +1 de energia."
-                : "COMBATE // Defesa: redução de 50% e +1 de energia.");
+                ? "COMBATE // Defesa com escudo: absorção total dentro da durabilidade. 1d2 = +" + energyDie + " de energia."
+                : "COMBATE // Defesa: redução de 50%; 1d2 = +" + energyDie + " de energia.");
         finishPlayerTurn();
     }
 
@@ -4312,7 +5636,7 @@ public final class RpgScreen extends JPanel {
             triggerEnergyGameOver();
             return;
         }
-        if (currentInfection >= character.maxInfection) {
+        if (currentInfection >= getMaxInfection()) {
             triggerInfectionGameOver();
             return;
         }
@@ -4359,7 +5683,7 @@ public final class RpgScreen extends JPanel {
             setStory(isKnightCombat() ? "KNIGHT LATEX // AÇÃO" : "INIMIGO // AÇÃO DA GOSMA", lastEnemyNarrative);
         }
         equipmentBreakNeedsAcknowledgement = false;
-        if (currentEnergy * 5 < character.maxEnergy) {
+        if (currentEnergy * 5 < getMaxEnergy()) {
             exhaustionCheckPending = true;
             enemyTurnPending = false;
             addEvent("EXAUSTÃO // Energia abaixo de 20%. Um teste separado será exigido antes do próximo turno do jogador. Dificuldade atual: maior que "
@@ -4534,6 +5858,13 @@ public final class RpgScreen extends JPanel {
         }
     }
 
+    /** +1 no dado a cada 5 HP perdidos pelo Knight (28 HP iniciais). */
+    private int getKnightWoundDiceBonus() {
+        if (!isKnightCombat()) return 0;
+        int lostHp = Math.max(0, 28 - Math.min(28, gooEnemyHp));
+        return lostHp / 5;
+    }
+
     private void enemyKnightTurn() {
         if (knightGrabbed) {
             int infectionBefore = currentInfection;
@@ -4550,20 +5881,39 @@ public final class RpgScreen extends JPanel {
             return;
         }
 
-        int move = RANDOM.nextInt(5) + 1;
+        // Se o Knight preparou um avanço/agarrão e o jogador defendeu com
+        // o escudo equipado, o escudo recebe o impacto e força a criatura a recuar.
+        if (knightChargeBonus > 0 && defendingThisTurn && shieldDefendingThisTurn
+                && cardboardShieldActive && hasItem("Escudo de papelão")) {
+            resolveKnightChargeBlockedByShield();
+            return;
+        }
+
         int chargeBonus = knightChargeBonus;
+        boolean intelligenceAForcesGrab = chargeBonus > 0;
+        int move = intelligenceAForcesGrab ? 2 : RANDOM.nextInt(5) + 1;
+        if (intelligenceAForcesGrab) {
+            addEvent("KNIGHT LATEX // INTELIGÊNCIA A: após preparar o avanço, escolheu AGARRAR para aproveitar o bônus.");
+        }
+        int woundBonus = getKnightWoundDiceBonus();
+        int totalDiceBonus = chargeBonus + woundBonus;
         knightChargeBonus = 0;
+        if (woundBonus > 0) {
+            addEvent("KNIGHT LATEX // Ferimentos: perdeu " + (28 - gooEnemyHp)
+                    + " HP e recebe +" + woundBonus + " no dado.");
+        }
         switch (move) {
             case 1: {
                 knightChargeBonus = 2;
-                lastEnemyNarrative = "A criatura começa a se preparar para avançar contra você, ganhando mais 2 de bônus no dado.";
+                lastEnemyNarrative = "A criatura começa a se preparar para avançar contra você, reunindo força para tentar te agarrar no próximo movimento. O agarrão receberá mais 2 de bônus no dado."
+                        + (woundBonus > 0 ? " Seus ferimentos também deixam seus movimentos mais agressivos (+" + woundBonus + ")." : "");
                 setStory("KNIGHT LATEX // CAVALAR", lastEnemyNarrative);
-                addEvent("KNIGHT LATEX // Cavalar: o próximo movimento ofensivo recebe +2 no dado.");
+                addEvent("KNIGHT LATEX // Cavalar: prepara um AGARRAR no próximo turno (+2 no dado).");
                 break;
             }
             case 2: {
                 int grabDie = rollDie(20);
-                int grabTotal = grabDie + chargeBonus;
+                int grabTotal = grabDie + totalDiceBonus;
                 boolean grabSuccess = grabTotal >= 9;
                 knightChargeBonus = 0;
                 if (grabSuccess) {
@@ -4574,6 +5924,7 @@ public final class RpgScreen extends JPanel {
                     setStory("KNIGHT LATEX // AGARRAR", lastEnemyNarrative);
                     addEvent("KNIGHT LATEX // Agarrar: 1d20 (" + grabDie + ")"
                             + (chargeBonus != 0 ? " + Cavalar (" + chargeBonus + ")" : "")
+                            + (woundBonus != 0 ? " + Ferimentos (" + woundBonus + ")" : "")
                             + " = **" + grabTotal + "**. Mínimo: **9**. Sucesso.");
                     int infectionBefore = currentInfection;
                     applyInfectionGain(15, "O primeiro agarro do Knight Latex espalha **15% de infecção** imediatamente.");
@@ -4586,30 +5937,37 @@ public final class RpgScreen extends JPanel {
                     setStory("KNIGHT LATEX // AGARRAR // FALHA", lastEnemyNarrative);
                     addEvent("KNIGHT LATEX // Agarrar: 1d20 (" + grabDie + ")"
                             + (chargeBonus != 0 ? " + Cavalar (" + chargeBonus + ")" : "")
+                            + (woundBonus != 0 ? " + Ferimentos (" + woundBonus + ")" : "")
                             + " = **" + grabTotal + "**. Mínimo: **9**. Falha.");
                 }
                 break;
             }
             case 3: {
-                int die = RANDOM.nextInt(6) + 1;
-                int damage = die + 1 + chargeBonus;
+                int die = rollDie(6);
+                int damage = die + 1 + totalDiceBonus;
                 if (defendingThisTurn) damage = (int) Math.ceil(damage / 2.0);
                 lastEnemyNarrative = "A criatura usa suas garras e ataca você, tentando o derrubar. Você recebe **" + damage + " de dano**.";
                 setStory("KNIGHT LATEX // ARRANHAR", lastEnemyNarrative);
                 addEvent("KNIGHT LATEX // Arranhar: 1d6 (" + die + ") + 1"
-                        + (chargeBonus > 0 ? " + bônus de Cavalar (" + chargeBonus + ")" : "")
+                        + (chargeBonus > 0 ? " + Cavalar (" + chargeBonus + ")" : "")
+                        + (woundBonus > 0 ? " + Ferimentos (" + woundBonus + ")" : "")
                         + (defendingThisTurn ? ", reduzido pela defesa" : "") + " = **" + damage + " de dano**.");
                 receivePhysicalDamage(damage);
                 break;
             }
             case 4: {
                 knightChargeBonus = chargeBonus;
-                boolean hit = RANDOM.nextInt(100) < 70;
+                int die = rollDie(20);
+                int total = die + totalDiceBonus;
+                boolean hit = total >= 7; // 70% de chance base, escalando com os ferimentos.
                 lastEnemyNarrative = hit
                         ? "O Knight Latex taca uma bola de látex em você, que se espalha pelo seu corpo. Sua precisão e agilidade ficam prejudicadas."
                         : "O Knight Latex taca uma bola de látex, mas ela passa raspando e acerta a parede.";
                 setStory("KNIGHT LATEX // TACAR LÁTEX", lastEnemyNarrative);
-                addEvent("KNIGHT LATEX // Tacar latex: " + (hit ? "acertou" : "errou") + ".");
+                addEvent("KNIGHT LATEX // Tacar latex: 1d20 (" + die + ")"
+                        + (chargeBonus != 0 ? " + Cavalar (" + chargeBonus + ")" : "")
+                        + (woundBonus != 0 ? " + Ferimentos (" + woundBonus + ")" : "")
+                        + " = **" + total + "**. Mínimo: **7**. " + (hit ? "Acertou." : "Errou."));
                 if (hit) {
                     applyInfectionGain(defendingThisTurn ? 4 : 8,
                             "A bola de látex acertou você e aumentou a infecção.");
@@ -4619,14 +5977,17 @@ public final class RpgScreen extends JPanel {
                 break;
             }
             default: {
-                int die = RANDOM.nextInt(20) + 1 + chargeBonus;
-                boolean success = die >= 14;
+                int die = rollDie(20);
+                int total = die + totalDiceBonus;
+                boolean success = total >= 14;
                 lastEnemyNarrative = success
                         ? "A criatura imita o som de um grito alto, deixando você atordoado por 1 turno."
                         : "A criatura tenta imitar um grito alto, mas o som não parece forte o bastante para te atordoar.";
                 setStory("KNIGHT LATEX // GRITAR", lastEnemyNarrative);
-                addEvent("KNIGHT LATEX // Gritar: teste da criatura 1d20 + bônus (" + chargeBonus
-                        + ") = **" + die + "**. Mínimo: **14**. " + (success ? "Sucesso: stun por 1 turno." : "Falha.") );
+                addEvent("KNIGHT LATEX // Gritar: 1d20 (" + die + ")"
+                        + (chargeBonus != 0 ? " + Cavalar (" + chargeBonus + ")" : "")
+                        + (woundBonus != 0 ? " + Ferimentos (" + woundBonus + ")" : "")
+                        + " = **" + total + "**. Mínimo: **14**. " + (success ? "Sucesso: stun por 1 turno." : "Falha."));
                 if (success) knightStunTurns = 1;
                 break;
             }
@@ -4636,12 +5997,51 @@ public final class RpgScreen extends JPanel {
         shieldDefendingThisTurn = false;
     }
 
+    private void resolveKnightChargeBlockedByShield() {
+        knightChargeBonus = 0; // Cancela o agarrão preparado pela Inteligência A.
+        shieldPhysicalDamageAbsorbed++;
+
+        int infectionCapacity = Math.max(0, 20 - shieldInfectionAbsorbed);
+        int infectionAbsorbed = Math.min(10, infectionCapacity);
+        shieldInfectionAbsorbed += infectionAbsorbed;
+        int infectionSpill = 10 - infectionAbsorbed;
+
+        addEvent("EQUIPAMENTO // O escudo recebeu **1 de dano físico** ("
+                + shieldPhysicalDamageAbsorbed + "/3) ao bloquear o avanço do Knight.");
+        addEvent("EQUIPAMENTO // O escudo absorveu **" + infectionAbsorbed
+                + "% de infecção** do impacto (" + shieldInfectionAbsorbed + "/20).");
+
+        boolean shieldBroken = shieldPhysicalDamageAbsorbed >= 3 || shieldInfectionAbsorbed >= 20;
+        if (shieldBroken) {
+            cardboardShieldActive = false;
+            removeItem("Escudo de papelão", 1);
+            addEvent("EQUIPAMENTO // O escudo quebrou ao bloquear o avanço do Knight.");
+        }
+
+        if (infectionSpill > 0) {
+            applyInfectionGain(infectionSpill,
+                    "O impacto ultrapassou a proteção restante do escudo e parte do látex atingiu você.");
+        }
+        if (gameOver) return;
+
+        lastEnemyNarrative = "Você ergue o escudo no momento em que o Knight Latex avança. O impacto faz o escudo absorver 1 de dano físico e 10% de infecção. A criatura recua, perde o impulso e não consegue completar o agarrão.";
+        if (shieldBroken) {
+            lastEnemyNarrative += " O escudo não resistiu ao impacto e foi destruído.";
+        }
+        setStory("KNIGHT LATEX // AVANÇO BLOQUEADO", lastEnemyNarrative);
+        addEvent("KNIGHT LATEX // O avanço foi bloqueado pelo escudo. O agarrão preparado foi cancelado; o Knight recuou.");
+        defendingThisTurn = false;
+        shieldDefendingThisTurn = false;
+        updateStatusDisplay();
+        updateSituationDisplay();
+    }
+
     private void checkKnightGrabRelease() {
         if (knightGrabbed && knightGrabDamage >= 8) {
             knightGrabbed = false;
             knightGrabDamage = 0;
             knightLastGrabInfection = 0;
-            lastEnemyNarrative = "O knight acaba se afastando pela própria segurança dele, te deixando com bastante latex entre o corpo";
+            lastEnemyNarrative = "O Knight acaba se afastando pela própria segurança dele, te deixando com bastante látex entre o corpo.\n\nDano causado no ataque que rompeu o agarro: **" + lastDamageSummary + "**";
             setStory("KNIGHT LATEX // AGARRO ROMPIDO", lastEnemyNarrative);
             addEvent("COMBATE // Você causou 8 de dano ao Knight Latex e se soltou do agarro. A criatura recuou para se proteger.");
             updateSituationDisplay();
@@ -4693,7 +6093,8 @@ public final class RpgScreen extends JPanel {
             String location = gooAttachedToFoot ? "pé" : "braço";
             gooAttachedToFoot = false;
             String result = "Depois de causar 5 ou mais de dano à gosma, ela finalmente se solta do seu "
-                    + location + " e cai no chão.";
+                    + location + " e cai no chão.\n\nDano causado no ataque que a fez se soltar: **"
+                    + lastDamageSummary + "**.";
             setStory("A GOSMA SE SOLTOU", result);
             addEvent("COMBATE // A gosma foi removida após sofrer 5 de dano.");
         }
@@ -4747,6 +6148,7 @@ public final class RpgScreen extends JPanel {
         gooAttachedThisTurn = false;
         enterThirdRoomAfterKnight();
         String result = "Você consegue derrubar a criatura, ela se dissolve e a sua massa entra em um duto na parede e foge de você, a sua frente agora tem uma laranjeira, talvez isso possa te ajudar a não passar fome nesse lugar... E por fim, atrás da arvore você vê algumas caixas, talvez tenha algo bom lá tambem?";
+        result += grantKnightVictoryBonus();
         setStory("SALA 03 // APÓS O COMBATE", result);
         addEvent("COMBATE // Knight Latex derrotado. A massa escapou por um duto e você avançou para a terceira sala.");
         lastDamageSummary = "Knight Latex derrotado. Acesso à sala 03 liberado.";
@@ -4799,6 +6201,55 @@ public final class RpgScreen extends JPanel {
         return total;
     }
 
+    /** Confirmação de Persistente desenhada no mesmo terminal verde/preto do RPG. */
+    private boolean showPersistentRerollPrompt(String testName) {
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner);
+        dialog.setUndecorated(true);
+        dialog.setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+
+        JPanel root = new JPanel(new BorderLayout(10, 12));
+        root.setBackground(TERMINAL_BLACK);
+        root.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(TERMINAL_GREEN, 2),
+                BorderFactory.createEmptyBorder(14, 16, 14, 16)));
+
+        JLabel title = sectionHeading("> CARACTERÍSTICA // PERSISTENTE");
+        title.setFont(rpgFont(15, Font.BOLD));
+        root.add(title, BorderLayout.NORTH);
+
+        JTextArea message = new JTextArea("Você falhou em \"" + testName + "\".\n\n"
+                + "Deseja gastar seu único uso de Persistente para rolar o dado novamente?");
+        message.setEditable(false);
+        message.setFocusable(false);
+        message.setLineWrap(true);
+        message.setWrapStyleWord(true);
+        message.setOpaque(false);
+        message.setForeground(TERMINAL_GREEN);
+        message.setFont(rpgFont(12, Font.PLAIN));
+        message.setBorder(BorderFactory.createEmptyBorder(5, 2, 5, 2));
+        root.add(message, BorderLayout.CENTER);
+
+        boolean[] accepted = {false};
+        JPanel actions = new JPanel(new GridLayout(1, 2, 10, 0));
+        actions.setOpaque(false);
+        JButton yes = createButton("> SIM // REPETIR DADO", 11);
+        JButton no = createButton("> NÃO // MANTER RESULTADO", 11);
+        yes.addActionListener(event -> { accepted[0] = true; dialog.dispose(); });
+        no.addActionListener(event -> dialog.dispose());
+        actions.add(yes);
+        actions.add(no);
+        root.add(actions, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setSize(520, 230);
+        dialog.setLocationRelativeTo(owner == null ? this : owner);
+        dialog.getRootPane().setDefaultButton(yes);
+        dialog.setVisible(true);
+        return accepted[0];
+    }
+
     /** Oferece o único rerrolamento de Persistente quando um teste de evento falha fora de combate. */
     private int maybeUsePersistentReroll(int dieSides, int bonus, int minimumSuccess,
             int currentTotal, String testName) {
@@ -4808,14 +6259,7 @@ public final class RpgScreen extends JPanel {
             return currentTotal;
         }
 
-        int choice = javax.swing.JOptionPane.showConfirmDialog(
-                SwingUtilities.getWindowAncestor(this),
-                "Você falhou em \"" + testName + "\". Deseja gastar seu único uso de Persistente "
-                        + "para rolar o dado novamente?",
-                "CARACTERÍSTICA // PERSISTENTE",
-                javax.swing.JOptionPane.YES_NO_OPTION,
-                javax.swing.JOptionPane.QUESTION_MESSAGE);
-        if (choice != javax.swing.JOptionPane.YES_OPTION) {
+        if (!showPersistentRerollPrompt(testName)) {
             return currentTotal;
         }
 
@@ -4897,15 +6341,20 @@ public final class RpgScreen extends JPanel {
                     + "%** de infecção (" + armorInfectionAbsorbed + "/15).");
             if (armorInfectionAbsorbed >= 15) {
                 improvisedArmorActive = false;
+                armorInfectionAbsorbed = 0;
+                armorPhysicalDamageTaken = 0;
                 removeItem("Armadura improvisada", 1);
-                currentHp = Math.min(currentHp, character.maxHp);
+                currentHp = Math.min(currentHp, getMaxHp());
                 equipmentBreakTitle = "EQUIPAMENTO // ARMADURA DANIFICADA";
                 equipmentBreakMessage = "Sua armadura está totalmente melecada com o látex, você tira ela para evitar que ele se espalhe por você...";
             }
         }
 
         int before = currentInfection;
-        currentInfection = clamp(currentInfection + incoming, 0, character.maxInfection);
+        if (incoming > 0 && reason != null && reason.contains("SALA 05 //")) {
+            room5LatexInfectionCause = true;
+        }
+        currentInfection = clamp(currentInfection + incoming, 0, getMaxInfection());
         updateStatusDisplay();
         if (reason != null && !reason.isBlank()) {
             addEvent(reason);
@@ -4930,7 +6379,7 @@ public final class RpgScreen extends JPanel {
                 }
             }
         }
-        if (currentInfection >= character.maxInfection) {
+        if (currentInfection >= getMaxInfection()) {
             triggerInfectionGameOver();
             return;
         }
@@ -4974,8 +6423,10 @@ public final class RpgScreen extends JPanel {
                         + " de dano físico (" + armorPhysicalDamageTaken + "/2).");
                 if (armorPhysicalDamageTaken >= 2) {
                     improvisedArmorActive = false;
+                    armorInfectionAbsorbed = 0;
+                    armorPhysicalDamageTaken = 0;
                     removeItem("Armadura improvisada", 1);
-                    currentHp = Math.min(currentHp, character.maxHp);
+                    currentHp = Math.min(currentHp, getMaxHp());
                     setStory("EQUIPAMENTO // ARMADURA QUEBRADA",
                             "Sua armadura cai, totalmente danificada e inutilizável...");
                     equipmentBreakNeedsAcknowledgement = inCombat;
@@ -5037,6 +6488,13 @@ public final class RpgScreen extends JPanel {
         inCombat = false;
         AudioManager.playExplorationMusic();
         enemyTurnPending = false;
+        if (room5LatexInfectionCause) {
+            String gooEnding = "As poças do corredor finalmente tomam conta de você. O látex que antes subia apenas pela sua perna agora cobre seu corpo inteiro, prendendo seus movimentos. Você tenta se arrastar para longe, mas a gosma já está se espalhando rápido demais. A última coisa que consegue fazer é estender a mão, antes de ser completamente consumido... **GAME OVER.**";
+            setStory("GAME OVER // CONSUMIDO PELAS POÇAS", gooEnding);
+            addEvent("GAME OVER // A infecção chegou ao limite após o contato com as poças de látex da Sala 05.");
+            rebuildRoomOptions();
+            return;
+        }
         if (isKnightCombat()) {
             String knightDeath = "Você sente seu corpo sendo consumido pelo knight, a ultima coisa a qual você vê e a luz diminuindo até uma total escuridão, você sente dor, desconforto, e por fim seus pensamentos começam a ficar mais lento. . . até você não conseguir pensar em mais nada... Game over";
             setStory("GAME OVER // INFECÇÃO MÁXIMA", knightDeath);
@@ -5060,18 +6518,34 @@ public final class RpgScreen extends JPanel {
         rebuildRoomOptions();
     }
 
+    /** Texto do bônus de descanso conforme a combinação de cama e travesseiro. */
+    private String buildSleepEquipmentBonusMessage(boolean usingBed, boolean usingCottonPillow) {
+        if (usingBed && usingCottonPillow) {
+            return "Você dormiu na cama e usou 500g de algodão como travesseiro, lhe garantindo 1.2x de bônus na energia recuperada pelo dado, mais 5 de energia, e 2 de HP";
+        }
+        if (usingBed) {
+            return "Você dormiu na cama, lhe garantindo 1.2x de bônus na energia recuperada pelo dado, mais 2 de energia e HP";
+        }
+        if (usingCottonPillow) {
+            return "Você usou o saco de algodão como travesseiro, lhe garantindo 3 de energia a mais";
+        }
+        return "";
+    }
+
     /** Efeitos de descanso prontos para quando a exploração ganhar uma ação de dormir. */
     public void applySleepRecovery(int baseHpRecovery, int baseEnergyRecovery) {
         int hpRecovery = Math.max(0, baseHpRecovery);
         int energyRecovery = Math.max(0, baseEnergyRecovery);
         if (hasCharacteristic("Sono profundo")) {
             hpRecovery = (int) Math.round(hpRecovery * 1.5);
-            energyRecovery *= 2;
+            energyRecovery = (int) Math.round(energyRecovery * 1.5);
         }
         if (hasTrauma("Sono leve")) {
             hpRecovery /= 2;
-            energyRecovery /= 2;
+            energyRecovery = Math.max(0, energyRecovery - 3);
         }
+        // O saco só concede +3 quando está disponível como travesseiro.
+        // A cama concede seu próprio +2, aplicado antes desta rotina.
         if (hasItem("Saco de algodão 500g")) {
             energyRecovery += 3;
         }
@@ -5100,6 +6574,14 @@ public final class RpgScreen extends JPanel {
     public void advanceDay() {
         if (gameOver) return;
         currentDay++;
+        if (temporaryMaxEnergyBonus > 0 && currentDay > temporaryMaxEnergyBonusExpiresDay) {
+            int expiredBonus = temporaryMaxEnergyBonus;
+            temporaryMaxEnergyBonus = 0;
+            temporaryMaxEnergyBonusExpiresDay = 0;
+            currentEnergy = Math.min(currentEnergy, getMaxEnergy());
+            updateStatusDisplay();
+            addEvent("STATUS // O bônus temporário de energia máxima expirou (-" + expiredBonus + ").");
+        }
         if (currentInfection <= 0) {
             updateSituationDisplay();
             addEvent("TEMPO // Um dia se passou. Dia atual: " + currentDay + ".");
@@ -5141,10 +6623,11 @@ public final class RpgScreen extends JPanel {
     private int getStatValue(String statName) {
         for (int i = 0; i < character.statNames.length; i++) {
             if (statName.equalsIgnoreCase(character.statNames[i])) {
-                return i < character.statValues.length ? character.statValues[i] : 0;
+                return (i < character.statValues.length ? character.statValues[i] : 0)
+                        + permanentStatBonuses.getOrDefault(statName, 0);
             }
         }
-        return 0;
+        return permanentStatBonuses.getOrDefault(statName, 0);
     }
 
     private int getSkillValue(String skillName) {
@@ -5173,7 +6656,7 @@ public final class RpgScreen extends JPanel {
         } else if (hpDelta > 0) {
             currentHp = clamp(currentHp + hpDelta, 0, getMaxHp());
         }
-        currentEnergy = clamp(currentEnergy + energyDelta, 0, character.maxEnergy);
+        currentEnergy = clamp(currentEnergy + energyDelta, 0, getMaxEnergy());
         updateStatusDisplay();
         if (eventMessage != null && !eventMessage.trim().isEmpty()) {
             addEvent(eventMessage);
@@ -5181,7 +6664,8 @@ public final class RpgScreen extends JPanel {
         if (infectionDelta > 0) {
             applyInfectionGain(infectionDelta, null);
         } else if (infectionDelta < 0) {
-            currentInfection = clamp(currentInfection + infectionDelta, 0, character.maxInfection);
+            currentInfection = clamp(currentInfection + infectionDelta, 0, getMaxInfection());
+            if (currentInfection == 0) room5LatexInfectionCause = false;
             updateStatusDisplay();
         }
     }
@@ -5209,16 +6693,17 @@ public final class RpgScreen extends JPanel {
      */
     private static final class MapPanel extends JPanel {
         private static final long serialVersionUID = 1L;
-        // Células ligeiramente menores deixam mais quadrados visíveis sem ampliar o cartão.
-        private static final int CELL = 11;
-        private static final int ROOM_TWO_CENTER_Y = 11 * CELL;
-        private static final int ROOM_THREE_CENTER_X = 17 * CELL;
-        private static final int SIDE_CORRIDOR_LENGTH = 5 * CELL;
+        private static final double BASE_CELL = 8.0;
+        private static final double DEFAULT_ZOOM = 0.50;
         private int currentRoom = 1;
         private boolean secondRoomVisited;
         private boolean thirdRoomVisited;
         private boolean leftCorridorDiscovered;
         private boolean rightCorridorDiscovered;
+        private boolean fourthRoomDiscovered;
+        private boolean room5Discovered;
+        private boolean warehouseDiscovered;
+        private double zoom = DEFAULT_ZOOM;
         private int panX;
         private int panY;
         private int dragStartX;
@@ -5232,195 +6717,199 @@ public final class RpgScreen extends JPanel {
             setPreferredSize(new Dimension(330, 170));
             setMinimumSize(new Dimension(220, 145));
             setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
-            setToolTipText("Arraste o mapa com o mouse. Corredores aparecem após investigar suas portas; salas futuras permanecem ocultas.");
-
+            setToolTipText("Arraste para mover o mapa. Use + e − para alterar o zoom; duplo clique centraliza a sala atual.");
             MouseAdapter dragHandler = new MouseAdapter() {
-                @Override
-                public void mousePressed(MouseEvent event) {
-                    dragStartX = event.getX();
-                    dragStartY = event.getY();
-                    dragPanX = panX;
-                    dragPanY = panY;
+                @Override public void mousePressed(MouseEvent event) {
+                    dragStartX = event.getX(); dragStartY = event.getY();
+                    dragPanX = panX; dragPanY = panY;
                 }
-
-                @Override
-                public void mouseDragged(MouseEvent event) {
+                @Override public void mouseDragged(MouseEvent event) {
                     panX = dragPanX + event.getX() - dragStartX;
                     panY = dragPanY + event.getY() - dragStartY;
                     repaint();
                 }
-
-                @Override
-                public void mouseClicked(MouseEvent event) {
-                    if (event.getClickCount() >= 2) {
-                        centerCurrentRoom();
-                    }
+                @Override public void mouseClicked(MouseEvent event) {
+                    if (event.getClickCount() >= 2) centerCurrentRoom();
                 }
             };
             addMouseListener(dragHandler);
             addMouseMotionListener(dragHandler);
+            SwingUtilities.invokeLater(this::centerCurrentRoom);
         }
 
+        void zoomIn() { zoom = Math.min(1.25, zoom + 0.10); centerCurrentRoom(); }
+        void zoomOut() { zoom = Math.max(0.30, zoom - 0.10); centerCurrentRoom(); }
+        void resetZoom() { zoom = DEFAULT_ZOOM; centerCurrentRoom(); }
+
         void setMapState(int room, boolean discoveredSecondRoom, boolean discoveredThirdRoom,
-                boolean discoveredLeftCorridor, boolean discoveredRightCorridor) {
-            boolean roomChanged = currentRoom != room;
-            boolean discoveryChanged = secondRoomVisited != discoveredSecondRoom
+                boolean discoveredLeftCorridor, boolean discoveredRightCorridor,
+                boolean discoveredFourthRoom, boolean discoveredRoom5,
+                boolean discoveredWarehouse) {
+            boolean changed = currentRoom != room
+                    || secondRoomVisited != discoveredSecondRoom
                     || thirdRoomVisited != discoveredThirdRoom
                     || leftCorridorDiscovered != discoveredLeftCorridor
-                    || rightCorridorDiscovered != discoveredRightCorridor;
+                    || rightCorridorDiscovered != discoveredRightCorridor
+                    || fourthRoomDiscovered != discoveredFourthRoom
+                    || room5Discovered != discoveredRoom5
+                    || warehouseDiscovered != discoveredWarehouse;
             currentRoom = room;
             secondRoomVisited = discoveredSecondRoom;
             thirdRoomVisited = discoveredThirdRoom;
             leftCorridorDiscovered = discoveredLeftCorridor;
             rightCorridorDiscovered = discoveredRightCorridor;
-            if (roomChanged || discoveryChanged) {
-                centerCurrentRoom();
+            fourthRoomDiscovered = discoveredFourthRoom;
+            room5Discovered = discoveredRoom5;
+            warehouseDiscovered = discoveredWarehouse;
+            if (changed) centerCurrentRoom();
+            else repaint();
+        }
+
+        private double cell() { return BASE_CELL * zoom; }
+        private double[] roomCenter(int room) {
+            switch (room) {
+                case 1: return new double[]{0, -16}; // Sala 01 no alto
+                case 2: return new double[]{0, 0};
+                case 3: return new double[]{21, 0}; // Sala 03 à direita
+                case 4: return new double[]{-16, 0}; // corredor/Sala 04 à esquerda
+                case 5: return new double[]{-40, 0}; // Sala 05 após a Sala 04
+                case 6: return new double[]{-40, 14}; // armazém abaixo da Sala 05
+                default: return new double[]{0, 0};
             }
         }
-
         private void centerCurrentRoom() {
-            panX = currentRoom == 3 ? -ROOM_THREE_CENTER_X : 0;
-            panY = currentRoom == 1 ? 0 : -ROOM_TWO_CENTER_Y;
+            double[] center = roomCenter(currentRoom);
+            panX = (int) Math.round(-center[0] * cell());
+            panY = (int) Math.round(-center[1] * cell());
             repaint();
         }
-
-        @Override
-        protected void paintComponent(Graphics graphics) {
+        private int sx(double worldX, int originX) { return (int)Math.round(originX + worldX * cell()); }
+        private int sy(double worldY, int originY) { return (int)Math.round(originY + worldY * cell()); }
+        private void drawRoom(Graphics2D g, int ox, int oy, double cx, double cy,
+                double width, double height, String label, boolean active) {
+            int x = sx(cx - width / 2, ox), y = sy(cy - height / 2, oy);
+            int w = Math.max(2, (int)Math.round(width * cell()));
+            int h = Math.max(2, (int)Math.round(height * cell()));
+            java.awt.geom.Rectangle2D room = new java.awt.geom.Rectangle2D.Double(x, y, w, h);
+            paintMapShape(g, room, active);
+            if (label != null && w > 27 && h > 22) {
+                g.setFont(new Font("Monospaced", Font.BOLD,
+                        Math.max(6, Math.min(8, (int)(8 * zoom / DEFAULT_ZOOM)))));
+                FontMetrics fm = g.getFontMetrics();
+                g.setColor(TERMINAL_GREEN);
+                g.drawString(label, x + (w - fm.stringWidth(label)) / 2, y + Math.max(12, h / 2));
+            }
+        }
+        private void drawCorridor(Graphics2D g, int ox, int oy, double x1, double y1,
+                double x2, double y2, double width) {
+            double dx = x2 - x1, dy = y2 - y1;
+            double length = Math.hypot(dx, dy);
+            if (length <= 0) return;
+            double nx = -dy / length * width / 2, ny = dx / length * width / 2;
+            Path2D path = new Path2D.Double();
+            path.moveTo(sx(x1 + nx, ox), sy(y1 + ny, oy));
+            path.lineTo(sx(x2 + nx, ox), sy(y2 + ny, oy));
+            path.lineTo(sx(x2 - nx, ox), sy(y2 - ny, oy));
+            path.lineTo(sx(x1 - nx, ox), sy(y1 - ny, oy));
+            path.closePath();
+            paintMapShape(g, path, false);
+        }
+        /** Mesmo acabamento verde luminoso do mapa anterior. */
+        private void paintMapShape(Graphics2D g, java.awt.Shape shape, boolean active) {
+            g.setColor(new Color(0, 230, 110, active ? 62 : 34));
+            g.fill(shape);
+            g.setStroke(new BasicStroke(active ? 7.0f : 5.5f,
+                    BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setColor(new Color(0, 255, 130, active ? 92 : 48));
+            g.draw(shape);
+            g.setStroke(new BasicStroke(active ? 3.0f : 2.4f,
+                    BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setColor(new Color(110, 255, 160, active ? 175 : 125));
+            g.draw(shape);
+            g.setStroke(new BasicStroke(active ? 2.0f : 1.5f,
+                    BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setColor(active ? TERMINAL_GREEN : new Color(105, 205, 130));
+            g.draw(shape);
+        }
+        @Override protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int ox = getWidth()/2 + panX, oy = getHeight()/2 + panY;
+            drawGrid(g, ox, oy);
 
-            int originX = getWidth() / 2 + panX;
-            int originY = getHeight() / 2 + panY;
-            drawGrid(g, originX, originY);
-
-            Path2D knownRooms = new Path2D.Double();
-
-            // Sala 01: retangular e ligeiramente maior. O jogador começa no centro,
-            // na posição representada pela pequena bolinha verde.
-            double firstWidth = 13.0 * CELL;
-            double firstHeight = 10.0 * CELL;
-            knownRooms.append(new java.awt.geom.Rectangle2D.Double(
-                    originX - firstWidth / 2.0,
-                    originY - firstHeight / 2.0,
-                    firstWidth, firstHeight), false);
-
+            // Croqui enviado: Sala 01 acima da circular, Sala 03 à direita,
+            // Sala 04 à esquerda, Sala 05 após a Sala 04 e armazém abaixo.
+            if (secondRoomVisited || currentRoom == 1) {
+                drawRoom(g, ox, oy, 0, -16, 12, 11, "SALA 01", currentRoom == 1);
+            }
             if (secondRoomVisited) {
-                // Pequena passagem entre a sala retangular e a sala circular.
-                double connectorTop = originY + firstHeight / 2.0;
-                double connectorBottom = originY + ROOM_TWO_CENTER_Y - 5.0 * CELL;
-                knownRooms.append(new java.awt.geom.Rectangle2D.Double(
-                        originX - 1.5 * CELL, connectorTop,
-                        3.0 * CELL, Math.max(CELL, connectorBottom - connectorTop)), false);
-
-                // Sala 02: salão circular/octogonal.
-                Path2D circular = new Path2D.Double();
-                int cy = originY + ROOM_TWO_CENTER_Y;
-                circular.moveTo(originX - 4 * CELL, cy - 5 * CELL);
-                circular.lineTo(originX + 4 * CELL, cy - 5 * CELL);
-                circular.lineTo(originX + 6 * CELL, cy - 3 * CELL);
-                circular.lineTo(originX + 6 * CELL, cy + 3 * CELL);
-                circular.lineTo(originX + 4 * CELL, cy + 5 * CELL);
-                circular.lineTo(originX - 4 * CELL, cy + 5 * CELL);
-                circular.lineTo(originX - 6 * CELL, cy + 3 * CELL);
-                circular.lineTo(originX - 6 * CELL, cy - 3 * CELL);
-                circular.closePath();
-                knownRooms.append(circular, false);
-
-                // Os corredores laterais só aparecem depois que a porta
-                // correspondente foi investigada. O da esquerda termina em
-                // uma porta trancada; o da direita leva ao encontro com o Knight.
-                double roomTwoLeft = originX - 6.0 * CELL;
-                double roomTwoRight = originX + 6.0 * CELL;
-                double corridorTop = cy - 1.5 * CELL;
-                double corridorHeight = 3.0 * CELL;
-
-                if (leftCorridorDiscovered) {
-                    knownRooms.append(new java.awt.geom.Rectangle2D.Double(
-                            roomTwoLeft - SIDE_CORRIDOR_LENGTH, corridorTop,
-                            SIDE_CORRIDOR_LENGTH, corridorHeight), false);
+                drawCorridor(g, ox, oy, 0, -10.5, 0, -5.1, 2.4);
+            }
+            if (secondRoomVisited) {
+                Path2D octagon = new Path2D.Double();
+                double[][] pts = {{-4,-5},{4,-5},{6,-2},{6,2},{4,5},{-4,5},{-6,2},{-6,-2}};
+                for (int i=0;i<pts.length;i++) {
+                    int x=sx(pts[i][0],ox), y=sy(pts[i][1],oy);
+                    if (i==0) octagon.moveTo(x,y); else octagon.lineTo(x,y);
                 }
-
-                if (rightCorridorDiscovered) {
-                    knownRooms.append(new java.awt.geom.Rectangle2D.Double(
-                            roomTwoRight, corridorTop,
-                            SIDE_CORRIDOR_LENGTH, corridorHeight), false);
-                }
-
-                if (thirdRoomVisited) {
-                    // A terceira sala é revelada somente depois de superar o Knight.
-                    knownRooms.append(new java.awt.geom.Rectangle2D.Double(
-                            originX + ROOM_THREE_CENTER_X - 6.0 * CELL,
-                            cy - 5.0 * CELL, 12.0 * CELL, 10.0 * CELL), false);
-                }
+                octagon.closePath();
+                paintMapShape(g, octagon, currentRoom == 2);
+                g.setFont(new Font("Monospaced", Font.BOLD, Math.max(6, Math.min(9, (int)(9 * zoom / DEFAULT_ZOOM)))));
+                g.setColor(TERMINAL_GREEN);
+                String label="SALA 02"; FontMetrics fm=g.getFontMetrics();
+                g.drawString(label, sx(0,ox)-fm.stringWidth(label)/2, sy(0,oy)+4);
             }
 
-            paintRoomShape(g, knownRooms);
-
-            // Símbolos das portas dos corredores laterais.
-            if (secondRoomVisited) {
-                int cy = originY + ROOM_TWO_CENTER_Y;
-                g.setStroke(new BasicStroke(2.2f));
-                g.setFont(new Font("Monospaced", Font.BOLD, 8));
-                if (leftCorridorDiscovered) {
-                    int doorX = originX - 6 * CELL;
-                    g.setColor(new Color(255, 115, 115));
-                    g.drawLine(doorX, cy - (3 * CELL / 2), doorX, cy + (3 * CELL / 2));
-                    g.setColor(new Color(255, 150, 150));
-                    g.drawString("ESQ. // TRANCADO",
-                            Math.max(4, doorX - 102), cy + 3 * CELL);
-                }
-                if (rightCorridorDiscovered) {
-                    int doorX = originX + 6 * CELL;
-                    g.setColor(TERMINAL_GREEN);
-                    g.drawLine(doorX, cy - (3 * CELL / 2), doorX, cy + (3 * CELL / 2));
-                    g.setColor(DIM_GREEN);
-                    g.drawString(thirdRoomVisited ? "DIREITA // ABERTO" : "DIREITA // CORREDOR",
-                            doorX + 2, cy + 3 * CELL);
+            // Porta da direita leva à Sala 03; porta da esquerda leva à Sala 04.
+            if (rightCorridorDiscovered || thirdRoomVisited) {
+                drawCorridor(g, ox, oy, 6, 0, 11, 0, 3.0);
+            }
+            if (thirdRoomVisited) {
+                drawRoom(g, ox, oy, 21, 0, 20, 19, "SALA 03", currentRoom == 3);
+            }
+            if (leftCorridorDiscovered || fourthRoomDiscovered) {
+                drawCorridor(g, ox, oy, -6, 0, -10.5, 0, 3.0);
+            }
+            if (fourthRoomDiscovered) {
+                drawRoom(g, ox, oy, -16, 0, 11, 7, "SALA 04", currentRoom == 4);
+            }
+            if (room5Discovered) {
+                drawCorridor(g, ox, oy, -21.5, 0, -27, 0, 2.8);
+                drawRoom(g, ox, oy, -40, 0, 26, 12, "SALA 05", currentRoom == 5);
+                // Computadores/mesas em traços discretos; sem ornamentos roxos.
+                for (int i=0;i<3;i++) {
+                    double px=-47.0+i*7.0, py=-2.5+(i%2)*5.0;
+                    int x=sx(px,ox), y=sy(py,oy);
+                    g.setColor(new Color(68,75,73)); g.fillRect(x-4,y-2,8,4);
+                    g.setColor(new Color(25,70,95)); g.fillRect(x-2,y-3,4,2);
                 }
             }
+            if (warehouseDiscovered) {
+                drawCorridor(g, ox, oy, -40, 6, -40, 8, 2.0);
+                drawRoom(g, ox, oy, -40, 14, 10, 12, "ARMAZÉM", currentRoom==6);
+            }
 
-            // Apenas um ponto sólido; sem halo ou círculo externo ao redor do jogador.
-            int playerY = currentRoom == 1 ? originY : originY + ROOM_TWO_CENTER_Y;
-            int playerX = currentRoom == 3 ? originX + ROOM_THREE_CENTER_X : originX;
-            g.setColor(new Color(115, 255, 160));
-            g.fillOval(playerX - 4, playerY - 4, 8, 8);
-
-            g.setFont(new Font("Monospaced", Font.BOLD, 9));
+            // Portas visíveis nas conexões já descobertas.
+            g.setStroke(new BasicStroke(Math.max(1f,(float)(1.5*zoom/DEFAULT_ZOOM))));
             g.setColor(TERMINAL_GREEN);
-            g.drawString(currentRoom == 1
-                    ? "SALA 01 // CONTENÇÃO"
-                    : currentRoom == 2 ? "SALA 02 // LABORATÓRIO CIRCULAR"
-                    : "SALA 03 // LARANJEIRA", 7, getHeight() - 19);
-            g.setColor(DIM_GREEN);
-            g.drawString("ARRASTE PARA MOVER  |  1 QUADRADO = 1 METRO", 7, getHeight() - 6);
+            if (secondRoomVisited) g.drawLine(sx(-1.2,ox), sy(-10.5,oy), sx(1.2,ox), sy(-10.5,oy));
+            if (rightCorridorDiscovered || thirdRoomVisited) g.drawLine(sx(11,ox), sy(-1.3,oy), sx(11,ox), sy(1.3,oy));
+            if (leftCorridorDiscovered || fourthRoomDiscovered) g.drawLine(sx(-10.5,ox), sy(-1.3,oy), sx(-10.5,ox), sy(1.3,oy));
+            if (room5Discovered) g.drawLine(sx(-40.9,ox), sy(6,oy), sx(-39.1,ox), sy(6,oy));
+
+            double[] pc = roomCenter(currentRoom);
+            int px=sx(pc[0],ox), py=sy(pc[1],oy);
+            g.setColor(new Color(115,255,160)); g.fillOval(px-3,py-3,6,6);
+            g.setColor(TERMINAL_GREEN); g.drawOval(px-3,py-3,6,6);
             g.dispose();
         }
-
-        private void drawGrid(Graphics2D g, int originX, int originY) {
+        private void drawGrid(Graphics2D g, int ox, int oy) {
+            int grid=Math.max(3,(int)Math.round(cell()));
             g.setColor(new Color(75, 115, 82, 105));
-            int startX = Math.floorMod(originX, CELL);
-            int startY = Math.floorMod(originY, CELL);
-            for (int x = startX; x <= getWidth(); x += CELL) {
-                g.drawLine(x, 0, x, getHeight());
-            }
-            for (int y = startY; y <= getHeight(); y += CELL) {
-                g.drawLine(0, y, getWidth(), y);
-            }
-        }
-
-        private void paintRoomShape(Graphics2D g, Path2D shape) {
-            g.setColor(new Color(0, 230, 110, 34));
-            g.fill(shape);
-            g.setColor(new Color(0, 255, 130, 48));
-            g.setStroke(new BasicStroke(8f));
-            g.draw(shape);
-            g.setColor(new Color(110, 255, 160, 125));
-            g.setStroke(new BasicStroke(3f));
-            g.draw(shape);
-            g.setColor(TERMINAL_GREEN);
-            g.setStroke(new BasicStroke(1.8f));
-            g.draw(shape);
+            int startX=Math.floorMod(ox,grid), startY=Math.floorMod(oy,grid);
+            for(int x=startX;x<=getWidth();x+=grid) g.drawLine(x,0,x,getHeight());
+            for(int y=startY;y<=getHeight();y+=grid) g.drawLine(0,y,getWidth(),y);
         }
     }
 
