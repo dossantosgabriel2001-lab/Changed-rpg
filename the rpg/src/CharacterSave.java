@@ -15,9 +15,39 @@ public final class CharacterSave {
     // O save deve ficar ao lado do RPG.jar, não na pasta de trabalho arbitrária
     // escolhida pelo RPG.exe/Windows ao iniciar o processo Java.
     private static final Path SAVE_DIRECTORY = resolveSaveDirectory();
-    private static final Path SAVE_FILE = SAVE_DIRECTORY.resolve("character.properties");
-    private static final Path SESSION_FILE = SAVE_DIRECTORY.resolve("session.properties");
+    private static final int SLOT_COUNT = 3;
+    // Slot 1 mantém os caminhos antigos diretamente em /save para preservar
+    // todas as campanhas existentes. Os slots 2 e 3 usam subpastas próprias.
+    private static volatile int activeSlot = 1;
     private static volatile String lastSaveError = "";
+
+    private static Path slotDirectory(int slot) {
+        int safeSlot = Math.max(1, Math.min(SLOT_COUNT, slot));
+        return safeSlot == 1 ? SAVE_DIRECTORY : SAVE_DIRECTORY.resolve("slot" + safeSlot);
+    }
+
+    private static Path saveFile() {
+        return slotDirectory(activeSlot).resolve("character.properties");
+    }
+
+    private static Path sessionFile() {
+        return slotDirectory(activeSlot).resolve("session.properties");
+    }
+
+    public static int getSlotCount() {
+        return SLOT_COUNT;
+    }
+
+    public static int getActiveSlot() {
+        return activeSlot;
+    }
+
+    public static void setActiveSlot(int slot) {
+        if (slot < 1 || slot > SLOT_COUNT) {
+            throw new IllegalArgumentException("Slot inválido: " + slot);
+        }
+        activeSlot = slot;
+    }
 
     private static Path resolveSaveDirectory() {
         String configured = System.getProperty("rpg.save.dir", "").trim();
@@ -68,11 +98,11 @@ public final class CharacterSave {
     }
 
     public static Path getSaveDirectory() {
-        return SAVE_DIRECTORY;
+        return slotDirectory(activeSlot);
     }
 
     public static Path getSessionPath() {
-        return SESSION_FILE;
+        return sessionFile();
     }
 
     public static String getLastSaveError() {
@@ -83,16 +113,26 @@ public final class CharacterSave {
     }
 
     public static boolean hasSave() {
-        return Files.isRegularFile(SAVE_FILE);
+        return Files.isRegularFile(saveFile());
+    }
+
+    public static boolean hasSave(int slot) {
+        setActiveSlot(slot);
+        return hasSave();
     }
 
     public static Path getSavePath() {
-        return SAVE_FILE;
+        return saveFile();
     }
 
     /** Indica se existe uma campanha salva durante um descanso. */
     public static boolean hasSession() {
-        return Files.isRegularFile(SESSION_FILE);
+        return Files.isRegularFile(sessionFile());
+    }
+
+    public static boolean hasSession(int slot) {
+        setActiveSlot(slot);
+        return hasSession();
     }
 
     /** Grava o estado completo da campanha no último ponto de descanso. */
@@ -110,25 +150,25 @@ public final class CharacterSave {
             }
         }
 
-        Path temporaryFile = SESSION_FILE.resolveSibling(SESSION_FILE.getFileName() + ".tmp");
+        Path temporaryFile = sessionFile().resolveSibling(sessionFile().getFileName() + ".tmp");
         try {
-            Files.createDirectories(SAVE_DIRECTORY);
+            Files.createDirectories(slotDirectory(activeSlot));
             try (Writer writer = Files.newBufferedWriter(temporaryFile, StandardCharsets.UTF_8)) {
                 properties.store(writer, "SYSTEM TERMINAL // CAMPAIGN SESSION SAVE");
             }
             try {
-                Files.move(temporaryFile, SESSION_FILE,
+                Files.move(temporaryFile, sessionFile(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                         java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
-                Files.move(temporaryFile, SESSION_FILE,
+                Files.move(temporaryFile, sessionFile(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
             lastSaveError = "";
             return true;
         } catch (IOException exception) {
             lastSaveError = exception.getClass().getSimpleName() + ": " + exception.getMessage()
-                    + " (destino: " + SESSION_FILE.toAbsolutePath() + ")";
+                    + " (destino: " + sessionFile().toAbsolutePath() + ")";
             try {
                 Files.deleteIfExists(temporaryFile);
             } catch (IOException ignored) {
@@ -145,7 +185,7 @@ public final class CharacterSave {
             return new LinkedHashMap<>();
         }
         Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(SESSION_FILE, StandardCharsets.UTF_8)) {
+        try (Reader reader = Files.newBufferedReader(sessionFile(), StandardCharsets.UTF_8)) {
             properties.load(reader);
             Map<String, String> session = new LinkedHashMap<>();
             for (String key : properties.stringPropertyNames()) {
@@ -163,7 +203,7 @@ public final class CharacterSave {
     /** Apaga apenas o progresso da campanha, mantendo a ficha do personagem. */
     public static boolean deleteSession() {
         try {
-            return Files.deleteIfExists(SESSION_FILE);
+            return Files.deleteIfExists(sessionFile());
         } catch (IOException exception) {
             exception.printStackTrace();
             return false;
@@ -176,7 +216,7 @@ public final class CharacterSave {
         }
 
         Properties properties = new Properties();
-        properties.setProperty("version", "2");
+        properties.setProperty("version", "1");
         properties.setProperty("name", character.name);
         properties.setProperty("age", character.age);
         properties.setProperty("className", character.className);
@@ -208,8 +248,8 @@ public final class CharacterSave {
         }
 
         try {
-            Files.createDirectories(SAVE_FILE.getParent());
-            try (Writer writer = Files.newBufferedWriter(SAVE_FILE, StandardCharsets.UTF_8)) {
+            Files.createDirectories(saveFile().getParent());
+            try (Writer writer = Files.newBufferedWriter(saveFile(), StandardCharsets.UTF_8)) {
                 properties.store(writer, "SYSTEM TERMINAL // CHARACTER SAVE");
             }
             return true;
@@ -225,9 +265,8 @@ public final class CharacterSave {
         }
 
         Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(SAVE_FILE, StandardCharsets.UTF_8)) {
+        try (Reader reader = Files.newBufferedReader(saveFile(), StandardCharsets.UTF_8)) {
             properties.load(reader);
-            int characterSaveVersion = readInt(properties, "version", 1);
 
             int statCount = readCount(properties, "statCount", 0, 100);
             int skillCount = readCount(properties, "skillCount", 0, 100);
@@ -262,32 +301,10 @@ public final class CharacterSave {
                 skillValues = migratedValues;
             }
 
-            int savedMaxHp = Math.max(1, readInt(properties, "maxHp", 1));
-            int savedMaxEnergy = Math.max(1, readInt(properties, "maxEnergy", 1));
-            String savedClass = properties.getProperty("className", "Sem classe");
-            int resistance = findNamedValue(statNames, statValues, "Resistência");
-            int dexterity = findNamedValue(statNames, statValues, "Destreza");
-            int classHpBonus = "Guarda".equalsIgnoreCase(savedClass) ? 3 : 0;
-            int classEnergyBonus = "Sujeito de Teste".equalsIgnoreCase(savedClass) ? 8 : 0;
-            int oldFormulaHp = 4 + resistance * 2 + classHpBonus;
-            int newFormulaHp = 6 + resistance * 2 + classHpBonus;
-            int oldFormulaEnergy = 6 + resistance * 3 + dexterity + classEnergyBonus;
-            int newFormulaEnergy = 9 + resistance * 3 + dexterity + classEnergyBonus;
-            boolean migratedBaseFormula = false;
-            // Migração idempotente: só altera fichas cujos valores ainda correspondem
-            // exatamente à fórmula antiga. Não duplica bônus em fichas já atualizadas.
-            if (savedMaxHp == oldFormulaHp && oldFormulaHp != newFormulaHp) {
-                savedMaxHp = newFormulaHp;
-                migratedBaseFormula = true;
-            }
-            if (savedMaxEnergy == oldFormulaEnergy && oldFormulaEnergy != newFormulaEnergy) {
-                savedMaxEnergy = newFormulaEnergy;
-                migratedBaseFormula = true;
-            }
-            RpgScreen.CharacterSheet loadedCharacter = new RpgScreen.CharacterSheet(
+            return new RpgScreen.CharacterSheet(
                     properties.getProperty("name", "Personagem"),
                     properties.getProperty("age", "20"),
-                    savedClass,
+                    properties.getProperty("className", "Sem classe"),
                     properties.getProperty("classAbilities", ""),
                     statNames,
                     statValues,
@@ -299,13 +316,9 @@ public final class CharacterSave {
                     properties.getProperty("secondCharacteristicDescription", ""),
                     properties.getProperty("trauma", ""),
                     properties.getProperty("traumaDescription", ""),
-                    savedMaxHp,
-                    savedMaxEnergy,
+                    Math.max(1, readInt(properties, "maxHp", 1)),
+                    Math.max(1, readInt(properties, "maxEnergy", 1)),
                     Math.max(1, readInt(properties, "maxInfection", 100)));
-            if (migratedBaseFormula || characterSaveVersion < 2) {
-                save(loadedCharacter);
-            }
-            return loadedCharacter;
         } catch (IOException | IllegalArgumentException exception) {
             exception.printStackTrace();
             return null;
@@ -314,22 +327,14 @@ public final class CharacterSave {
 
     public static boolean deleteSave() {
         try {
-            boolean characterDeleted = Files.deleteIfExists(SAVE_FILE);
-            boolean sessionDeleted = Files.deleteIfExists(SESSION_FILE);
-            return characterDeleted || sessionDeleted;
+            boolean characterDeleted = Files.deleteIfExists(saveFile());
+            boolean sessionDeleted = Files.deleteIfExists(sessionFile());
+            return characterDeleted || sessionDeleted || !hasSave() && !hasSession();
         } catch (IOException exception) {
+            lastSaveError = exception.getClass().getSimpleName() + ": " + exception.getMessage();
             exception.printStackTrace();
             return false;
         }
-    }
-
-    private static int findNamedValue(String[] names, int[] values, String target) {
-        for (int i = 0; i < names.length; i++) {
-            if (target.equalsIgnoreCase(names[i])) {
-                return i < values.length ? values[i] : 0;
-            }
-        }
-        return 0;
     }
 
     private static int readCount(Properties properties, String key, int fallback, int maximum) {

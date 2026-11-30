@@ -304,6 +304,7 @@ public class App {
 
     /** Impede que a ficha seja transferida mais de uma vez para a sessão. */
     private boolean rpgStarted;
+    private int selectedSaveSlot = 1;
 
     /** Referência à tela de jogo para que outros sistemas possam atualizá-la. */
     private RpgScreen rpgScreen;
@@ -394,7 +395,7 @@ public class App {
         }
     }
 
-    /** Inicializa a janela e oferece a ficha salva antes de abrir o criador. */
+    /** Inicializa a janela e mostra os três slots independentes de campanha. */
     private void showWindow() {
         frame = new JFrame("SYSTEM TERMINAL // CHARACTER SETUP");
         frame.setUndecorated(true);
@@ -409,64 +410,102 @@ public class App {
 
         Rectangle screenBounds = frame.getGraphicsConfiguration().getBounds();
         frame.setBounds(screenBounds);
-
-        RpgScreen.CharacterSheet savedCharacter = CharacterSave.load();
-        if (savedCharacter != null) {
-            showSavedCharacterMenu(savedCharacter);
-        } else {
-            showCharacterCreator();
-        }
-
+        showSaveSlotsMenu();
         frame.setVisible(true);
         requestWindowForeground();
-        if (savedCharacter == null) {
-            SwingUtilities.invokeLater(() -> {
-                if (nameField.isShowing() && nameField.isEnabled()) {
-                    nameField.requestFocusInWindow();
-                }
-            });
-        }
     }
 
-    /** Mostra a ficha anterior e a opção explícita de apagá-la para criar outra. */
-    private void showSavedCharacterMenu(RpgScreen.CharacterSheet savedCharacter) {
-        TerminalBackgroundPanel root = new TerminalBackgroundPanel(new BorderLayout(0, 24));
-        root.setBorder(BorderFactory.createEmptyBorder(42, 54, 42, 54));
+    /** Menu principal: um cartão por slot. Slots vazios mostram apenas CRIAR FICHA. */
+    private void showSaveSlotsMenu() {
+        TerminalBackgroundPanel root = new TerminalBackgroundPanel(new BorderLayout(0, 18));
+        root.setBorder(BorderFactory.createEmptyBorder(30, 34, 26, 34));
 
-        OutlinedLabel title = new OutlinedLabel("SYSTEM TERMINAL // FICHA ENCONTRADA",
+        OutlinedLabel title = new OutlinedLabel("SYSTEM TERMINAL // ARQUIVOS DE PERSONAGEM",
                 SwingConstants.CENTER);
-        title.setFont(new Font("Monospaced", Font.BOLD, 29));
+        title.setFont(new Font("Monospaced", Font.BOLD, 28));
         title.setForeground(TERMINAL_GREEN);
         root.add(title, BorderLayout.NORTH);
 
-        JPanel choices = new JPanel(new java.awt.GridLayout(1, 2, 24, 0));
-        choices.setOpaque(false);
-        choices.add(createSavedCharacterCard(savedCharacter));
-        choices.add(createNewCharacterCard());
-        root.add(choices, BorderLayout.CENTER);
+        JPanel slots = new JPanel(new java.awt.GridLayout(1, CharacterSave.getSlotCount(), 18, 0));
+        slots.setOpaque(false);
+        for (int slot = 1; slot <= CharacterSave.getSlotCount(); slot++) {
+            slots.add(createSaveSlotCard(slot));
+        }
+        root.add(slots, BorderLayout.CENTER);
 
         JButton exit = new RoundedButton("> FECHAR PROGRAMA");
-        exit.setFont(new Font("Monospaced", Font.BOLD, 17));
+        exit.setFont(new Font("Monospaced", Font.BOLD, 16));
         exit.setForeground(TERMINAL_GREEN);
-        exit.setPreferredSize(new Dimension(260, 48));
+        exit.setPreferredSize(new Dimension(250, 44));
         exit.addActionListener(event -> closeWindow());
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER));
         footer.setOpaque(false);
         footer.add(exit);
         root.add(footer, BorderLayout.SOUTH);
 
-        frame.setTitle("SYSTEM TERMINAL // FICHA SALVA");
+        frame.setTitle("SYSTEM TERMINAL // SLOTS DE SAVE");
         frame.setContentPane(root);
         frame.revalidate();
         frame.repaint();
     }
 
-    private JPanel createSavedCharacterCard(RpgScreen.CharacterSheet saved) {
-        TerminalPanel card = new TerminalPanel("FICHA ANTERIOR // CONTINUAR");
-        card.setBorder(BorderFactory.createEmptyBorder(66, 34, 30, 34));
-        card.setLayout(new BorderLayout(0, 18));
+    private JPanel createSaveSlotCard(int slot) {
+        CharacterSave.setActiveSlot(slot);
+        boolean occupied = CharacterSave.hasSave();
+        boolean hasSession = occupied && CharacterSave.hasSession();
+        TerminalPanel card = new TerminalPanel("SLOT " + slot + (occupied ? " // FICHA ENCONTRADA" : " // VAZIO"));
+        // Reserva espaço abaixo do cabeçalho desenhado em TerminalPanel (linha em y=45),
+        // evitando que o primeiro texto do cartão se sobreponha ao título do slot.
+        card.setBorder(BorderFactory.createEmptyBorder(60, 18, 22, 18));
+        card.setLayout(new BorderLayout(0, 16));
 
-        boolean hasSavedSession = CharacterSave.hasSession();
+        if (!occupied) {
+            JTextArea empty = new JTextArea(
+                    "NENHUMA FICHA REGISTRADA\n\n"
+                    + "Este espaço está livre para uma nova campanha.");
+            empty.setEditable(false);
+            empty.setFocusable(false);
+            empty.setOpaque(false);
+            empty.setForeground(TERMINAL_GREEN);
+            empty.setFont(new Font("Monospaced", Font.PLAIN, 17));
+            empty.setLineWrap(true);
+            empty.setWrapStyleWord(true);
+            card.add(empty, BorderLayout.CENTER);
+
+            JButton create = new RoundedButton("> CRIAR FICHA");
+            create.setFont(new Font("Monospaced", Font.BOLD, 18));
+            create.setForeground(TERMINAL_GREEN);
+            create.setPreferredSize(new Dimension(250, 54));
+            create.addActionListener(event -> {
+                selectedSaveSlot = slot;
+                CharacterSave.setActiveSlot(slot);
+                showCharacterCreator();
+            });
+            JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER));
+            actions.setOpaque(false);
+            actions.add(create);
+            card.add(actions, BorderLayout.SOUTH);
+            return card;
+        }
+
+        RpgScreen.CharacterSheet saved = CharacterSave.load();
+        if (saved == null) {
+            JTextArea damaged = new JTextArea("A FICHA EXISTE, MAS NÃO PÔDE SER LIDA.\n"
+                    + "O arquivo foi preservado para recuperação.");
+            damaged.setEditable(false);
+            damaged.setFocusable(false);
+            damaged.setOpaque(false);
+            damaged.setForeground(new Color(255, 175, 145));
+            damaged.setFont(new Font("Monospaced", Font.PLAIN, 16));
+            card.add(damaged, BorderLayout.CENTER);
+            JButton delete = createDeleteSlotButton(slot);
+            JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER));
+            actions.setOpaque(false);
+            actions.add(delete);
+            card.add(actions, BorderLayout.SOUTH);
+            return card;
+        }
+
         String summary = "NOME: " + saved.name
                 + "\nIDADE: " + saved.age
                 + "\nCLASSE: " + saved.className
@@ -476,9 +515,7 @@ public class App {
                 + "\n\nCARACTERÍSTICA: " + saved.firstCharacteristic
                 + (saved.secondCharacteristic.isBlank() ? "" : " / " + saved.secondCharacteristic)
                 + "\nTRAUMA: " + saved.trauma
-                + (hasSavedSession
-                        ? "\n\nPROGRESSO ENCONTRADO: campanha, sala, inventário e histórico salvos no último descanso serão restaurados."
-                        : "\n\nNENHUMA CAMPANHA SALVA: continuar iniciará uma nova sessão com esta ficha.");
+                + (hasSession ? "\n\nCAMPANHA SALVA ENCONTRADA." : "\n\nNENHUMA CAMPANHA INICIADA.");
         JTextArea text = new JTextArea(summary);
         text.setEditable(false);
         text.setFocusable(false);
@@ -486,17 +523,18 @@ public class App {
         text.setWrapStyleWord(true);
         text.setOpaque(false);
         text.setForeground(TERMINAL_GREEN);
-        text.setFont(new Font("Monospaced", Font.PLAIN, 19));
-        text.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
+        text.setFont(new Font("Monospaced", Font.PLAIN, 16));
+        text.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
         card.add(text, BorderLayout.CENTER);
 
-        JButton continueButton = new RoundedButton(hasSavedSession
-                ? "> RESTAURAR ÚLTIMA CAMPANHA"
-                : "> COMEÇAR COM ESTA FICHA");
-        continueButton.setFont(new Font("Monospaced", Font.BOLD, 19));
+        JButton continueButton = new RoundedButton(hasSession
+                ? "> RESTAURAR CAMPANHA" : "> COMEÇAR COM ESTA FICHA");
+        continueButton.setFont(new Font("Monospaced", Font.BOLD, 16));
         continueButton.setForeground(TERMINAL_GREEN);
-        continueButton.setPreferredSize(new Dimension(440, 58));
+        continueButton.setPreferredSize(new Dimension(250, 48));
         continueButton.addActionListener(event -> {
+            selectedSaveSlot = slot;
+            CharacterSave.setActiveSlot(slot);
             java.util.Map<String, String> savedSession = null;
             if (CharacterSave.hasSession()) {
                 savedSession = CharacterSave.loadSession();
@@ -510,64 +548,40 @@ public class App {
             }
             launchRpgSession(saved, savedSession);
         });
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        JButton delete = createDeleteSlotButton(slot);
+        JPanel actions = new JPanel(new java.awt.GridLayout(2, 1, 0, 8));
         actions.setOpaque(false);
         actions.add(continueButton);
+        actions.add(delete);
         card.add(actions, BorderLayout.SOUTH);
         return card;
     }
 
-    private JPanel createNewCharacterCard() {
-        TerminalPanel card = new TerminalPanel("NOVA FICHA // SUBSTITUIR SALVAMENTO");
-        card.setBorder(BorderFactory.createEmptyBorder(66, 34, 30, 34));
-        card.setLayout(new BorderLayout(0, 18));
-
-        JTextArea warning = new JTextArea(
-                "Criar um novo personagem\n\n"
-                + "Isso vai apagar o seu personagem antigo!!!\n\n"
-                + "A ficha salva será removida e substituída pela nova ficha "
-                + "quando você concluir a criação.");
-        warning.setEditable(false);
-        warning.setFocusable(false);
-        warning.setLineWrap(true);
-        warning.setWrapStyleWord(true);
-        warning.setOpaque(false);
-        warning.setForeground(new Color(255, 175, 145));
-        warning.setFont(new Font("Monospaced", Font.BOLD, 19));
-        warning.setBorder(BorderFactory.createEmptyBorder(6, 4, 6, 4));
-        card.add(warning, BorderLayout.CENTER);
-
-        JButton createButton = new RoundedButton("> CRIAR UM NOVO PERSONAGEM");
-        createButton.setFont(new Font("Monospaced", Font.BOLD, 19));
-        createButton.setForeground(new Color(255, 175, 145));
-        createButton.setPreferredSize(new Dimension(440, 58));
-        createButton.addActionListener(event -> {
+    private JButton createDeleteSlotButton(int slot) {
+        JButton delete = new RoundedButton("> APAGAR FICHA");
+        delete.setFont(new Font("Monospaced", Font.BOLD, 15));
+        delete.setForeground(new Color(255, 175, 145));
+        delete.setPreferredSize(new Dimension(250, 42));
+        delete.addActionListener(event -> {
+            CharacterSave.setActiveSlot(slot);
             int choice = JOptionPane.showConfirmDialog(frame,
-                    "Isso vai apagar a ficha antiga. Deseja continuar?",
+                    "Apagar a ficha e a campanha do SLOT " + slot + "?\n"
+                    + "Essa ação não pode ser desfeita.",
                     "CONFIRMAR EXCLUSÃO", JOptionPane.YES_NO_OPTION,
                     JOptionPane.WARNING_MESSAGE);
-            if (choice == JOptionPane.YES_OPTION) {
-                if (!CharacterSave.deleteSave() && CharacterSave.hasSave()) {
-                    JOptionPane.showMessageDialog(frame,
-                            "Não foi possível apagar a ficha antiga.",
-                            "ERRO AO APAGAR", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-                if (!CharacterSave.deleteSession() && CharacterSave.hasSession()) {
-                    JOptionPane.showMessageDialog(frame,
-                            "Não foi possível apagar a campanha anterior.\n"
-                            + "Ela foi preservada em: " + CharacterSave.getSessionPath(),
-                            "ERRO AO APAGAR CAMPANHA", JOptionPane.ERROR_MESSAGE);
-                    return;
-                }
-                showCharacterCreator();
+            if (choice != JOptionPane.YES_OPTION) {
+                return;
             }
+            boolean deleted = CharacterSave.deleteSave();
+            if (!deleted) {
+                JOptionPane.showMessageDialog(frame,
+                        "Não foi possível apagar o slot.\n" + CharacterSave.getLastSaveError(),
+                        "ERRO AO APAGAR", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            showSaveSlotsMenu();
         });
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        actions.setOpaque(false);
-        actions.add(createButton);
-        card.add(actions, BorderLayout.SOUTH);
-        return card;
+        return delete;
     }
 
     /** Monta a tela original de criação sem misturar seus componentes com a tela do RPG. */
@@ -1015,7 +1029,7 @@ public class App {
             return "Permite rolar o dado novamente após dormir.";
         }
         if ("Sono profundo".equals(choice)) {
-            return "Ao dormir, regenera 50% a mais de energia e 50% a mais de HP.";
+            return "Ao dormir, regenera o dobro de energia e 50% a mais de HP.";
         }
         if ("Eficiente".equals(choice)) {
             return "Em luta, a cada 2 golpes o próximo não gasta energia.";
@@ -1032,7 +1046,7 @@ public class App {
             return "Não consegue finalizar a vida de alguém humano.";
         }
         if ("Sono leve".equals(choice)) {
-            return "Ao dormir, recupera 3 pontos a menos de energia e metade do HP que seria regenerado.";
+            return "Ao dormir, a energia e o HP regenerados são reduzidos pela metade.";
         }
         if ("Fraqueza".equals(choice)) {
             return "Todos os ataques causam dano reduzido em 1/3.";
@@ -1572,8 +1586,8 @@ public class App {
                 ? 0 : selectedClass.selfControlBonus;
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
 
-        int hp = 6 + resistance * 2 + hpBonus;
-        int energy = 9 + resistance * 3 + dexterity + energyBonus;
+        int hp = 4 + resistance * 2 + hpBonus;
+        int energy = 6 + resistance * 3 + dexterity + energyBonus;
         int maxInfection = 100 + selfControl * 5 + resistance * 2;
         // Os cartões têm dimensões fixas. Aumentar HP, energia ou infecção
         // altera apenas os números exibidos, nunca reduz ou expande a interface.
@@ -1662,8 +1676,8 @@ public class App {
         int energyBonus = selectedClass == null ? 0 : selectedClass.energyBonus;
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
 
-        int calculatedMaxHp = 6 + resistance * 2 + hpBonus;
-        int calculatedMaxEnergy = 9 + resistance * 3 + dexterity + energyBonus;
+        int calculatedMaxHp = 4 + resistance * 2 + hpBonus;
+        int calculatedMaxEnergy = 6 + resistance * 3 + dexterity + energyBonus;
         int calculatedMaxInfection = 100 + selfControl * 5 + resistance * 2;
 
         int[] displayedSkillValues = new int[SKILLS.length];
@@ -1700,6 +1714,7 @@ public class App {
                 calculatedMaxEnergy,
                 calculatedMaxInfection);
 
+        CharacterSave.setActiveSlot(selectedSaveSlot);
         if (!CharacterSave.save(character)) {
             JOptionPane.showMessageDialog(frame,
                     "Não foi possível salvar a ficha no disco. A sessão será iniciada, "

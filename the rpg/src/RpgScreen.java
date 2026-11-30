@@ -162,6 +162,10 @@ public final class RpgScreen extends JPanel {
     private boolean room5SmallCratesSearched;
     private boolean room5ComputerCollected;
     private boolean room5ComputerBroken;
+    private boolean baseComputerConnected;
+    private boolean computerFilesViewed;
+    private boolean computerTrainingWatched;
+    private int autocontrolTrainingProgress;
     private boolean room5ActionTaken;
     private boolean room5LatexInfectionCause;
     private boolean gymWeightUpgradePending;
@@ -440,7 +444,7 @@ public final class RpgScreen extends JPanel {
             "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
             "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
             "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
-            "room5ComputerCollected", "room5ComputerBroken", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
+            "room5ComputerCollected", "room5ComputerBroken", "baseComputerConnected", "computerFilesViewed", "computerTrainingWatched", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
             "gooAttached", "gooAttachedToFoot", "gooAttachedThisTurn", "gooBonusNextGrab",
             "defendingThisTurn", "infectionCheckDone", "persistentRerollAvailable",
             "combatTargetIsHuman", "knightGrabbed", "knightPrecisionAgilityPenalty"
@@ -467,7 +471,7 @@ public final class RpgScreen extends JPanel {
             "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
             "thirdRoomBoxDisassemblies", "permanentMaxHpBonus", "permanentMaxEnergyBonus",
             "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
-            "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses"
+            "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses", "autocontrolTrainingProgress"
         };
         for (String field : integerFields) {
             try {
@@ -588,7 +592,7 @@ public final class RpgScreen extends JPanel {
             "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
             "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
             "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
-            "room5ComputerCollected", "room5ComputerBroken", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
+            "room5ComputerCollected", "room5ComputerBroken", "baseComputerConnected", "computerFilesViewed", "computerTrainingWatched", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
             "gooAttached", "gooAttachedToFoot", "gooAttachedThisTurn", "gooBonusNextGrab",
             "defendingThisTurn", "infectionCheckDone", "persistentRerollAvailable",
             "combatTargetIsHuman", "knightGrabbed", "knightPrecisionAgilityPenalty"
@@ -616,7 +620,7 @@ public final class RpgScreen extends JPanel {
             "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
             "thirdRoomBoxDisassemblies", "permanentMaxHpBonus", "permanentMaxEnergyBonus",
             "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
-            "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses"
+            "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses", "autocontrolTrainingProgress"
         };
         for (String field : integerFields) {
             try {
@@ -1172,6 +1176,10 @@ public final class RpgScreen extends JPanel {
         } else if (medicineBookReadProgress > 0) {
             skills.append("\nLIVRO DE MEDICINA: progresso ")
                     .append(medicineBookReadProgress).append("/3.");
+        }
+        if (autocontrolTrainingProgress > 0) {
+            skills.append("\nPROGRESSO DE AUTOCONTROLE: ")
+                    .append(autocontrolTrainingProgress).append("% para o próximo ponto.");
         }
         return skills.toString();
     }
@@ -1973,7 +1981,9 @@ public final class RpgScreen extends JPanel {
             case "Saco de algodão 500g": return "Cada saco contém 500g de algodão. O total aparece somado no inventário; quando usado como travesseiro, garante +3 de energia ao dormir.";
             case "Latinha de comida lacrada": return "Ao abrir e consumir, recupera 14 de energia e concede +3 de energia máxima pelos próximos 3 dias.";
             case "Peso de academia": return "Pode ser usado somente na base. Após 5 sessões de treino, quebra e permite aprimorar permanentemente Força, Resistência ou Atletismo em +1.";
-            case "Computador de laboratório": return "Um computador retirado do laboratório e levado até sua base. Ainda não há como montá-lo ou utilizá-lo.";
+            case "Computador de laboratório": return baseComputerConnected
+                    ? "Computador conectado e funcionando na sua base. Permite acessar os arquivos e o treinamento do laboratório."
+                    : "Um computador retirado do laboratório e levado até sua base. Precisa ser conectado antes de ser utilizado.";
             case "Cartão de acesso nível 2": return "Um cartão que tem acesso a poucas salas, mas ainda pode ser útil dependendo do setor a qual você está.";
             case "Pano limpo": return "Um pano usado para limpar as coisas utilizadas em testes. Também pode servir no preparo de desinfetante.";
             case "Pedaços de tecido": return "Pedaços de roupas e panos rasgados. Dois pedaços podem substituir um pano limpo no preparo de desinfetante.";
@@ -2622,6 +2632,11 @@ public final class RpgScreen extends JPanel {
                 addEnergyActionOption(sealLabel, 5, this::sealVentilation);
             }
         }
+        if (room5ComputerCollected && !baseComputerConnected) {
+            addEnergyActionOption("CONECTAR O COMPUTADOR  [3 ENERGIA]", 3, this::connectBaseComputer);
+        } else if (baseComputerConnected) {
+            addActionOption("MEXER NO COMPUTADOR", this::openComputerHud);
+        }
         boolean hasCraftAvailable = buildCraftRecipes().stream().anyMatch(this::canCraft);
         addActionOption("CRAFTAR ALGO", true,
                 hasCraftAvailable ? "Há pelo menos uma receita disponível para craftar."
@@ -2636,6 +2651,168 @@ public final class RpgScreen extends JPanel {
         }
         addActionOption(hasItem("Cama de algodão") ? "DORMIR NA CAMA DE ALGODÃO" : "DORMIR",
                 this::sleepAtBase);
+    }
+
+    private void connectBaseComputer() {
+        if (currentRoom != 1 || !baseUnlocked || !room5ComputerCollected || baseComputerConnected) return;
+        if (!spendEnergy(3, "conectar o computador na base")) return;
+        baseComputerConnected = true;
+        setStory("BASE // COMPUTADOR CONECTADO",
+                "Você pega as coisas do computador e o conecta na sua base, e começa a desejar no fundo da sua alma para que ele dê vídeo. . . E por muita sorte o computador liga");
+        addEvent("COMPUTADOR // Conectado à base. O sistema iniciou normalmente.");
+        rebuildRoomOptions();
+    }
+
+    private void openComputerHud() {
+        if (currentRoom != 1 || !baseComputerConnected || inCombat) return;
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner);
+        dialog.setUndecorated(true);
+        dialog.setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+
+        JPanel root = new JPanel(new BorderLayout(10, 12));
+        root.setBackground(TERMINAL_BLACK);
+        root.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(TERMINAL_GREEN, 2),
+                BorderFactory.createEmptyBorder(14, 16, 14, 16)));
+        JLabel title = sectionHeading("> COMPUTADOR // LAB_SETOR2");
+        title.setFont(rpgFont(17, Font.BOLD));
+        root.add(title, BorderLayout.NORTH);
+
+        String initialComputerText;
+        if (computerTrainingWatched) {
+            initialComputerText = "TREINAMENTO N°1 // CONCLUÍDO\n\nVocê já assistiu ao treinamento científico nº 1. O progresso de Autocontrole foi registrado.";
+        } else if (computerFilesViewed) {
+            initialComputerText = "ARQUIVO ENCONTRADO:\nTreinamento Número 1° Para Cientistas - Precauções e Preparos\n\nDuração: 16 minutos\n\nO vídeo foi marcado para assistir depois.";
+        } else {
+            initialComputerText = "O computador está ligado. A área de trabalho exibe alguns atalhos e arquivos do laboratório.";
+        }
+        JTextArea description = new JTextArea(initialComputerText);
+        description.setEditable(false);
+        description.setFocusable(false);
+        description.setLineWrap(true);
+        description.setWrapStyleWord(true);
+        description.setOpaque(false);
+        description.setForeground(TERMINAL_GREEN);
+        description.setFont(rpgFont(13, Font.PLAIN));
+        description.setBorder(BorderFactory.createEmptyBorder(8, 2, 8, 2));
+        JScrollPane descriptionScroll = new JScrollPane(description);
+        descriptionScroll.setBorder(BorderFactory.createLineBorder(DIM_GREEN, 1));
+        descriptionScroll.setBackground(TERMINAL_BLACK);
+        descriptionScroll.getViewport().setBackground(TERMINAL_BLACK);
+        descriptionScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        descriptionScroll.getVerticalScrollBar().setUnitIncrement(18);
+        root.add(descriptionScroll, BorderLayout.CENTER);
+
+        JPanel actions = new JPanel();
+        actions.setOpaque(false);
+        actions.setLayout(new BoxLayout(actions, BoxLayout.Y_AXIS));
+
+        JButton internet = createButton("> TENTAR ACESSAR INTERNET", 12);
+        internet.setAlignmentX(Component.CENTER_ALIGNMENT);
+        internet.addActionListener(event -> {
+            String narrative = "Você tenta acessar mas não tem conexão a internet... e isso lhe faz pensar um pouco, já faz décadas que você está congelado (provavelmente) nesse laboratório, e mesmo assim tem energia nesse local, deve ter alguma criatura ou ser humano que esteja vivo mantendo esse lugar de pé, você não sabe se isso te deixa preocupado ou animado, mas de qualquer forma, você clica no símbolo de internet, e lá está, uma rede de pé chamada \"Lab_Setor2\", você tenta conectar mas acaba pedindo senha... Será que é uma boa ideia tentar conectar e revelar que ainda tem alguma alma viva nesse laboratório?";
+            description.setText(narrative + "\n\nREDE WI-FI: Lab_Setor2\nSTATUS: Conexão protegida por senha.\n\nNenhuma conexão foi estabelecida.");
+            description.setCaretPosition(0);
+        });
+
+        JButton files = createButton("> OLHAR OS ARQUIVOS DO COMPUTADOR", 12);
+        files.setAlignmentX(Component.CENTER_ALIGNMENT);
+        JButton back = createButton("> VOLTAR", 12);
+        back.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        files.addActionListener(event -> {
+            computerFilesViewed = true;
+            String narrative = "Cientista".equalsIgnoreCase(character.className)
+                    ? "Você começa a garimpar os arquivos do computador, acha muitas coisas cientificas e de estudos, mas um dos arquivos acha sua atenção, ele se chama \"Treinamento Número 1° Para Cientistas - Precauções e Preparos\", você acaba sentido uma onda de nostalgia, já que foi o 1° video de treinamento que te passaram, e acaba decidindo re-assistir o vídeo depois, já que ele tem 16 minutos de duração"
+                    : "Você começa a garimpar os arquivos do computador, acha muitas coisas cientificas e de estudos, mas um dos arquivos acha sua atenção, ele se chama \"Treinamento Número 1° Para Cientistas - Precauções e Preparos\", você decide assistir o vídeo depois, já que ele tem 16 minutos de duração";
+            description.setText(narrative + "\n\nARQUIVO: Treinamento Número 1° Para Cientistas - Precauções e Preparos\nDURAÇÃO: 16 minutos\nSTATUS: Disponível para assistir.");
+            description.setCaretPosition(0);
+            if (!hasComputerTrainingButton(actions)) {
+                int backIndex = actions.getComponentZOrder(back);
+                if (backIndex < 0) backIndex = actions.getComponentCount();
+                actions.add(Box.createVerticalStrut(7), backIndex);
+                actions.add(createComputerTrainingButton(description), backIndex + 1);
+                actions.revalidate();
+                actions.repaint();
+            }
+        });
+
+        back.addActionListener(event -> {
+            description.setText("Você sai do computador, decidindo fazer alguma outra coisa por enquanto.");
+            description.setCaretPosition(0);
+            for (Component component : actions.getComponents()) component.setEnabled(false);
+            Timer closeTimer = new Timer(1100, closeEvent -> {
+                dialog.dispose();
+                rebuildRoomOptions();
+            });
+            closeTimer.setRepeats(false);
+            closeTimer.start();
+        });
+
+        actions.add(internet);
+        actions.add(Box.createVerticalStrut(7));
+        actions.add(files);
+        if (computerFilesViewed && !computerTrainingWatched) {
+            actions.add(Box.createVerticalStrut(7));
+            actions.add(createComputerTrainingButton(description));
+        } else if (computerTrainingWatched) {
+            actions.add(Box.createVerticalStrut(7));
+            actions.add(createComputerTrainingButton(description));
+        }
+        actions.add(Box.createVerticalStrut(7));
+        actions.add(back);
+
+        JScrollPane actionsScroll = new JScrollPane(actions);
+        actionsScroll.setBorder(BorderFactory.createEmptyBorder());
+        actionsScroll.setOpaque(false);
+        actionsScroll.getViewport().setOpaque(false);
+        actionsScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        actionsScroll.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        actionsScroll.getVerticalScrollBar().setUnitIncrement(18);
+        actionsScroll.setPreferredSize(new Dimension(680, 158));
+        root.add(actionsScroll, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setSize(760, 560);
+        dialog.setLocationRelativeTo(owner == null ? this : owner);
+        dialog.setVisible(true);
+    }
+
+    private boolean hasComputerTrainingButton(JPanel actions) {
+        for (Component component : actions.getComponents()) {
+            if (component instanceof JButton button
+                    && button.getText().contains("TREINAMENTO N°1")) return true;
+        }
+        return false;
+    }
+
+    private JButton createComputerTrainingButton(JTextArea description) {
+        JButton training = createButton(computerTrainingWatched
+                ? "> TREINAMENTO N°1 // CONCLUÍDO"
+                : "> ASSISTIR AO TREINAMENTO N°1  [12 ENERGIA]", 12);
+        training.setAlignmentX(Component.CENTER_ALIGNMENT);
+        training.setEnabled(!computerTrainingWatched && currentEnergy >= 12);
+        training.addActionListener(videoEvent -> {
+            if (computerTrainingWatched || !spendEnergy(12, "assistir ao treinamento científico nº 1")) return;
+            computerTrainingWatched = true;
+            autocontrolTrainingProgress = Math.min(100, autocontrolTrainingProgress + 50);
+            String video = "Você entra nos arquivos e dá play no vídeo, ele explica sobre a base do látex, método de propagação e prevenções contra ele, nisso você acaba aprendendo bastante sobre essas coisas, sendo que usar varias camadas de proteção são a melhor forma de não ser infectado mais rápido";
+            if (!"Guarda".equalsIgnoreCase(character.className)) {
+                video += ", isso até lhe da uma ideia de peitoral de papelão";
+            }
+            video += ", por fim você ouve algo meio assustador no vídeo, " + (char) 34
+                    + "Caso alguma dessas criaturas consiga manter contato com você por muito tempo, elas podem começar a mudar o seu Dna, a partir dessa etapa da infecção a pessoa não tem mais salvação, e é recomendado descartar o infectado"
+                    + (char) 34 + ", você acaba encerrando o vídeo por ali. (Progresso para um ponto em Autocontrole: 50%)";
+            description.setText("TREINAMENTO N°1 // CONCLUÍDO\n\n" + video
+                    + "\n\nENERGIA GASTA: 12\nPROGRESSO DE AUTOCONTROLE: 50%");
+            description.setCaretPosition(0);
+            refreshSkillSheet();
+            training.setText("> TREINAMENTO N°1 // CONCLUÍDO");
+            training.setEnabled(false);
+        });
+        return training;
     }
 
     private void cleanDefensiveEquipment() {
@@ -4629,6 +4806,69 @@ public final class RpgScreen extends JPanel {
     }
 
     private void sleepAtBase() {
+        if (gameOver || inCombat || currentRoom != 1 || !baseUnlocked || sleepTransitionActive) return;
+
+        // Confirmação obrigatória quando ainda há bastante energia disponível:
+        // acima de 50% do máximo E acima de 15 pontos absolutos.
+        boolean energyAboveHalf = currentEnergy * 2L > getMaxEnergy();
+        if (currentEnergy > 15 && energyAboveHalf) {
+            showSleepConfirmation();
+            return;
+        }
+        beginSleepAtBase();
+    }
+
+    /** Janela de confirmação no visual verde/escuro do terminal do RPG. */
+    private void showSleepConfirmation() {
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        JDialog dialog = new JDialog(owner);
+        dialog.setUndecorated(true);
+        dialog.setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
+
+        JPanel root = new JPanel(new BorderLayout(12, 14));
+        root.setBackground(TERMINAL_BLACK);
+        root.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(TERMINAL_GREEN, 2),
+                BorderFactory.createEmptyBorder(16, 18, 16, 18)));
+
+        JLabel title = sectionHeading("> AVISO // DESCANSO ANTECIPADO");
+        title.setFont(rpgFont(17, Font.BOLD));
+        root.add(title, BorderLayout.NORTH);
+
+        JTextArea message = new JTextArea(
+                "Você tem certeza que quer dormir agora? Ao passar dos dias as coisas em sua volta ficam mais difíceis, então tente aproveitar cada dia ao seu máximo");
+        message.setEditable(false);
+        message.setFocusable(false);
+        message.setLineWrap(true);
+        message.setWrapStyleWord(true);
+        message.setOpaque(false);
+        message.setForeground(TERMINAL_GREEN);
+        message.setFont(rpgFont(14, Font.PLAIN));
+        message.setBorder(BorderFactory.createEmptyBorder(8, 2, 8, 2));
+        root.add(message, BorderLayout.CENTER);
+
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        buttons.setOpaque(false);
+        JButton later = createButton("> DEIXAR PARA DEPOIS", 12);
+        later.addActionListener(event -> dialog.dispose());
+        JButton sleep = createButton("> DORMIR", 12);
+        sleep.addActionListener(event -> {
+            dialog.dispose();
+            beginSleepAtBase();
+        });
+        buttons.add(later);
+        buttons.add(sleep);
+        root.add(buttons, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setSize(590, 245);
+        dialog.setLocationRelativeTo(owner == null ? this : owner);
+        dialog.setVisible(true);
+    }
+
+    /** Inicia a transição somente depois de o jogador confirmar o descanso. */
+    private void beginSleepAtBase() {
         if (gameOver || inCombat || currentRoom != 1 || !baseUnlocked || sleepTransitionActive) return;
         sleepTransitionActive = true;
         runSleepScreenTransition(() -> {
