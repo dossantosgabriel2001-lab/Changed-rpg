@@ -116,12 +116,14 @@ public class App {
     };
 
     private static final ClassOption[] CLASSES = {
-        new ClassOption("Sujeito de Teste", 0, 0, 8,
-                "Força de Vontade (+8 de energia máxima)\nCanivete (item)"),
+        new ClassOption("Sujeito de Teste", 0, 0, 6,
+                "Força de Vontade (+6 de energia máxima)\nCanivete (item)"),
         new ClassOption("Cientista", 0, 1, 0,
                 "Entendimento de látex (+1 em Autocontrole)\nCartão de acesso nível 2 (item)"),
         new ClassOption("Guarda", 3, 0, 0,
-                "Casca dura (+3 de HP)\nBastão de choque (item)")
+                "Casca dura (+3 de HP)\nBastão de choque (item)"),
+        new ClassOption("Engenheiro", 0, 0, 0,
+                "Chave de fenda (item)\nMini robô (item)")
     };
 
     private static final String[] CHARACTERISTIC_CHOICES = {
@@ -129,7 +131,7 @@ public class App {
         "Persistente",
         "Sono profundo",
         "Eficiente",
-        "Mente resiliente"
+        "Gambiara"
     };
 
     private static final String[] TRAUMA_CHOICES = {
@@ -137,7 +139,8 @@ public class App {
         "Coração mole",
         "Sono leve",
         "Fraqueza",
-        "Condenado"
+        "Condenado",
+        "Atrasado"
     };
 
     private static final int RESISTANCE_INDEX = 1;
@@ -884,6 +887,7 @@ public class App {
         secondCharacteristicRow.setVisible(condemned);
         updateChoiceOptions(false);
         updateChoiceTooltips();
+        updatePrimaryStatuses();
         secondCharacteristicRow.getParent().revalidate();
         secondCharacteristicRow.getParent().repaint();
     }
@@ -1034,9 +1038,8 @@ public class App {
         if ("Eficiente".equals(choice)) {
             return "Em luta, a cada 2 golpes o próximo não gasta energia.";
         }
-        if ("Mente resiliente".equals(choice)) {
-            return "Ao ser infectado, role 1d20 com Autocontrole. Com resultado acima "
-                    + "de 15, ganha 1 dia; role novamente a cada novo dia.";
+        if ("Gambiara".equals(choice)) {
+            return "Ao fazer um craft, role 1d20 + bônus de Destreza. A cada 4 pontos no resultado, economiza 1 material comum; a cada 15 pontos, economiza 1 material raro. Também funciona ao aprimorar o mini robô.";
         }
         return "Selecione uma característica.";
     }
@@ -1054,6 +1057,9 @@ public class App {
         if ("Condenado".equals(choice)) {
             return "Ações com d20 ou dados maiores recebem -2; dados menores que d20 "
                     + "recebem -1. Permite escolher uma segunda característica.";
+        }
+        if ("Atrasado".equals(choice)) {
+            return "A partir do dia 14, os eventos de progressão avançam como se 2 semanas extras tivessem se passado. Reduz a energia máxima em 3.";
         }
         return "Selecione um trauma.";
     }
@@ -1088,6 +1094,9 @@ public class App {
         }
         if (selectedClass.selfControlBonus > 0) {
             bonuses.add("+" + selectedClass.selfControlBonus + " em Autocontrole");
+        }
+        if (bonuses.isEmpty()) {
+            bonuses.add("Sem bônus passivo de status; possui habilidades exclusivas.");
         }
         return "Bônus de " + selectedClass.name + ":\n" + String.join("\n", bonuses);
     }
@@ -1587,7 +1596,8 @@ public class App {
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
 
         int hp = 4 + resistance * 2 + hpBonus;
-        int energy = 6 + resistance * 3 + dexterity + energyBonus;
+        int traumaEnergyPenalty = "Atrasado".equals(traumaSelector.getSelectedItem()) ? 3 : 0;
+        int energy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus - traumaEnergyPenalty);
         int maxInfection = 100 + selfControl * 5 + resistance * 2;
         // Os cartões têm dimensões fixas. Aumentar HP, energia ou infecção
         // altera apenas os números exibidos, nunca reduz ou expande a interface.
@@ -1675,9 +1685,15 @@ public class App {
         int hpBonus = selectedClass == null ? 0 : selectedClass.hpBonus;
         int energyBonus = selectedClass == null ? 0 : selectedClass.energyBonus;
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
+        String firstCharacteristic =
+                (String) firstCharacteristicSelector.getSelectedItem();
+        String secondCharacteristic =
+                (String) secondCharacteristicSelector.getSelectedItem();
+        String selectedTrauma = (String) traumaSelector.getSelectedItem();
 
         int calculatedMaxHp = 4 + resistance * 2 + hpBonus;
-        int calculatedMaxEnergy = 6 + resistance * 3 + dexterity + energyBonus;
+        int traumaEnergyPenalty = "Atrasado".equals(selectedTrauma) ? 3 : 0;
+        int calculatedMaxEnergy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus - traumaEnergyPenalty);
         int calculatedMaxInfection = 100 + selfControl * 5 + resistance * 2;
 
         int[] displayedSkillValues = new int[SKILLS.length];
@@ -1686,11 +1702,6 @@ public class App {
                     + (i == SELF_CONTROL_SKILL_INDEX ? selfControlBonus : 0);
         }
 
-        String firstCharacteristic =
-                (String) firstCharacteristicSelector.getSelectedItem();
-        String secondCharacteristic =
-                (String) secondCharacteristicSelector.getSelectedItem();
-        String selectedTrauma = (String) traumaSelector.getSelectedItem();
         boolean hasSecondCharacteristic =
                 !CHARACTERISTIC_CHOICES[0].equals(secondCharacteristic);
 

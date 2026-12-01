@@ -1,7 +1,7 @@
-[2026-11-30 11:52:35] Inicializando RPG
-[2026-11-30 11:52:35] Executável: D:\GitHub\Changed-rpg\the rpg\RPG.exe
-[2026-11-30 11:52:35] JAR selecionado: D:\GitHub\Changed-rpg\the rpg\RPG.jar
-[2026-11-30 11:52:35] Java selecionado: C:\Program Files\Java\jdk-17\bin\javaw.exe
-[2026-11-30 11:52:35] O jogo será iniciado a partir do RPG.jar externo desta pasta.
+[2026-12-01 01:34:35] Inicializando RPG
+[2026-12-01 01:34:35] Executável: D:\GitHub\Changed-rpg\the rpg\RPG.exe
+[2026-12-01 01:34:35] JAR selecionado: D:\GitHub\Changed-rpg\the rpg\RPG.jar
+[2026-12-01 01:34:35] Java selecionado: C:\Program Files\Java\jdk-17\bin\javaw.exe
+[2026-12-01 01:34:35] O jogo será iniciado a partir do RPG.jar externo desta pasta.
 [RPG AUDIO] TOCANDO EXPLORATION | arquivo=D:\GitHub\Changed-rpg\the rpg\assets\audio\normal.wav | formato=PCM_SIGNED 48000.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | dispositivo=interface SourceDataLine supporting 8 audio formats, and buffers of at least 32 bytes
-[2026-11-30 11:53:32] RPG encerrado normalmente.
+[2026-12-01 01:37:30] RPG encerrado normalmente.
