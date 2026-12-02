@@ -132,6 +132,7 @@ public final class MapEditor extends JFrame {
     private final JTextField buttonLabelField = new JTextField();
     private final JComboBox<MapLayout.ButtonAction> buttonActionCombo =
             new JComboBox<>(MapLayout.ButtonAction.values());
+    private final JComboBox<MapLayout.LootTable> buttonLootTable = new JComboBox<>();
     private final JTextArea buttonTextArea = new JTextArea(4, 20);
     private final JComboBox<MapLayout.Room> buttonTargetRoom = new JComboBox<>();
     private final JComboBox<String> buttonItemName = new JComboBox<>();
@@ -167,6 +168,11 @@ public final class MapEditor extends JFrame {
     private final DefaultListModel<ItemInfo> itemCatalogModel = new DefaultListModel<>();
     private final JList<ItemInfo> itemCatalogList = new JList<>(itemCatalogModel);
     private final JTextArea itemDetailsArea = new JTextArea(4, 20);
+    private final DefaultListModel<MapLayout.LootTable> lootTableModel = new DefaultListModel<>();
+    private final JList<MapLayout.LootTable> lootTableList = new JList<>(lootTableModel);
+    private final DefaultListModel<MapLayout.LootEntry> lootEntryModel = new DefaultListModel<>();
+    private final JList<MapLayout.LootEntry> lootEntryList = new JList<>(lootEntryModel);
+    private final JLabel lootTableDetails = new JLabel("Selecione uma tabela de loot.");
     private final DefaultListModel<MapLayout.CampaignButtonDefinition> campaignButtonModel =
             new DefaultListModel<>();
     private final JList<MapLayout.CampaignButtonDefinition> campaignButtonList =
@@ -329,12 +335,14 @@ public final class MapEditor extends JFrame {
         JPanel buttons = createButtonPanel();
         JPanel campaignButtons = createCampaignButtonPanel();
         JPanel items = createItemsPanel();
+        JPanel loot = createLootPanel();
         javax.swing.JTabbedPane tabs = new javax.swing.JTabbedPane();
         tabs.addTab("Sala", roomPanel);
         tabs.addTab("Conexões", connections);
         tabs.addTab("Botões", buttons);
         tabs.addTab("Ações do jogo", campaignButtons);
         tabs.addTab("Itens", items);
+        tabs.addTab("Loot", loot);
         inspector.add(tabs, BorderLayout.CENTER);
         return inspector;
     }
@@ -470,6 +478,8 @@ public final class MapEditor extends JFrame {
         fields.add(buttonLabelField);
         fields.add(new JLabel("Ação"));
         fields.add(buttonActionCombo);
+        fields.add(new JLabel("Tabela de loot"));
+        fields.add(buttonLootTable);
         fields.add(new JLabel("Destino conectado"));
         fields.add(buttonTargetRoom);
         fields.add(new JLabel("Item"));
@@ -489,21 +499,25 @@ public final class MapEditor extends JFrame {
         fields.add(buttonDifficultySpinner);
         fields.add(new JLabel("Chance de sucesso (%)"));
         fields.add(buttonChanceSpinner);
-        fields.add(new JLabel("Usos máximos (0 = ilimitado)"));
+        fields.add(new JLabel("Usos máximos (0 = ilimitado / herdar no loot)"));
         fields.add(buttonMaxUses);
         fields.add(new JLabel("Narrativa ao ativar / sucesso"));
         buttonTextArea.setLineWrap(true);
         buttonTextArea.setWrapStyleWord(true);
         fields.add(new JScrollPane(buttonTextArea));
-        fields.add(new JLabel("Texto em caso de falha"));
+        fields.add(new JLabel("Texto em caso de falha (teste ou item faltante)"));
         buttonFailureTextArea.setLineWrap(true);
         buttonFailureTextArea.setWrapStyleWord(true);
+        buttonFailureTextArea.setToolTipText(
+                "Em movimentos, aparece se faltar o item obrigatório; em testes, se falhar.");
         fields.add(new JScrollPane(buttonFailureTextArea));
-        fields.add(new JLabel("Custo de energia (0 = nenhum)"));
+        fields.add(new JLabel("Custo de energia (0 = usar custo da tabela no loot)"));
         fields.add(buttonEnergyCost);
         fields.add(new JLabel("Item obrigatório"));
         buttonRequiredItemName.setEditable(true);
         buttonRequiredItemName.addItem("");
+        buttonRequiredItemName.setToolTipText(
+                "A ação exige este item no inventário; o item não é consumido.");
         for (ItemInfo item : GAME_ITEMS) buttonRequiredItemName.addItem(item.name);
         fields.add(buttonRequiredItemName);
         fields.add(new JLabel("Quantidade do item obrigatório"));
@@ -540,6 +554,7 @@ public final class MapEditor extends JFrame {
                 (JTextField) buttonRequiredItemName.getEditor().getEditorComponent();
         requiredItemEditor.getDocument().addDocumentListener(buttonFieldListener());
         buttonActionCombo.addActionListener(event -> updateSelectedButtonFields());
+        buttonLootTable.addActionListener(event -> updateSelectedButtonFields());
         buttonTargetRoom.addActionListener(event -> updateSelectedButtonFields());
         buttonItemQuantity.addChangeListener(event -> updateSelectedButtonFields());
         buttonInventoryOperation.addActionListener(event -> updateSelectedButtonFields());
@@ -603,6 +618,331 @@ public final class MapEditor extends JFrame {
             }
         });
         return panel;
+    }
+
+    private JPanel createLootPanel() {
+        JPanel panel = new JPanel(new BorderLayout(6, 8));
+        panel.setOpaque(true);
+        panel.setBackground(PANEL);
+        JPanel tables = new JPanel(new BorderLayout(4, 4));
+        tables.setOpaque(false);
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        controls.setOpaque(false);
+        JButton addTable = button("NOVA TABELA");
+        addTable.addActionListener(event -> addLootTable());
+        JButton removeTable = button("APAGAR TABELA");
+        removeTable.addActionListener(event -> removeLootTable());
+        JButton settings = button("CONFIGURAR");
+        settings.addActionListener(event -> editLootTableSettings());
+        controls.add(addTable);
+        controls.add(removeTable);
+        controls.add(settings);
+        tables.add(controls, BorderLayout.NORTH);
+        lootTableList.setBackground(FIELD);
+        lootTableList.setForeground(GREEN);
+        lootTableList.setSelectionBackground(new Color(50, 90, 60));
+        lootTableList.setVisibleRowCount(4);
+        tables.add(new JScrollPane(lootTableList), BorderLayout.CENTER);
+        lootTableDetails.setForeground(MUTED);
+        tables.add(lootTableDetails, BorderLayout.SOUTH);
+        panel.add(tables, BorderLayout.NORTH);
+
+        JPanel entries = new JPanel(new BorderLayout(4, 4));
+        entries.setOpaque(false);
+        JLabel heading = new JLabel("ITENS, RARIDADES E QUANTIDADES");
+        heading.setForeground(GREEN);
+        entries.add(heading, BorderLayout.NORTH);
+        lootEntryList.setBackground(FIELD);
+        lootEntryList.setForeground(TEXT);
+        lootEntryList.setSelectionBackground(new Color(50, 90, 60));
+        entries.add(new JScrollPane(lootEntryList), BorderLayout.CENTER);
+        JPanel entryControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        entryControls.setOpaque(false);
+        JButton addEntry = button("ADICIONAR ITEM");
+        addEntry.addActionListener(event -> editLootEntry(null));
+        JButton editEntry = button("EDITAR ITEM");
+        editEntry.addActionListener(event -> editLootEntry(lootEntryList.getSelectedValue()));
+        JButton removeEntry = button("REMOVER ITEM");
+        removeEntry.addActionListener(event -> removeLootEntry());
+        entryControls.add(addEntry);
+        entryControls.add(editEntry);
+        entryControls.add(removeEntry);
+        entries.add(entryControls, BorderLayout.SOUTH);
+        panel.add(entries, BorderLayout.CENTER);
+
+        lootTableList.addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting()) {
+                refreshLootEntries();
+                updateLootTableDetails();
+            }
+        });
+        lootEntryList.addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting()) {
+                editEntry.setEnabled(lootEntryList.getSelectedValue() != null);
+                removeEntry.setEnabled(lootEntryList.getSelectedValue() != null);
+            }
+        });
+        return panel;
+    }
+
+    private void addLootTable() {
+        String name = JOptionPane.showInputDialog(this,
+                "Nome da nova tabela de loot:", "Nova tabela", JOptionPane.PLAIN_MESSAGE);
+        if (name == null) return;
+        name = name.trim();
+        if (name.isEmpty() || name.length() > 80) {
+            showError("Informe um nome com até 80 caracteres.");
+            return;
+        }
+        int suffix = 1;
+        String id;
+        do {
+            id = "custom_loot_" + suffix++;
+        } while (layout.lootTables.containsKey(id));
+        MapLayout.LootTable table = new MapLayout.LootTable(id, name);
+        layout.lootTables.put(id, table);
+        refreshLootEditors(table);
+        lootTableList.setSelectedValue(table, true);
+        statusLabel.setText("Tabela criada. Adicione itens e configure custos, teste e limite de usos.");
+    }
+
+    private void removeLootTable() {
+        MapLayout.LootTable table = lootTableList.getSelectedValue();
+        if (table == null) return;
+        if (!table.id.startsWith("custom_loot_")) {
+            showError("As tabelas das caixas originais são protegidas; você pode editar seus itens e regras.");
+            return;
+        }
+        for (MapLayout.Room room : layout.rooms) {
+            for (MapLayout.RoomButton button : room.buttons) {
+                if (button.action == MapLayout.ButtonAction.LOOT
+                        && table.id.equals(button.lootTableId)) {
+                    showError("Esta tabela está sendo usada pelo botão \"" + button.label
+                            + "\" da sala #" + room.id + ". Reatribua o botão antes de removê-la.");
+                    return;
+                }
+            }
+        }
+        layout.lootTables.remove(table.id);
+        refreshLootEditors(null);
+        statusLabel.setText("Tabela de loot removida.");
+    }
+
+    private void editLootTableSettings() {
+        MapLayout.LootTable table = lootTableList.getSelectedValue();
+        if (table == null) {
+            showError("Selecione uma tabela de loot primeiro.");
+            return;
+        }
+        JTextField name = new JTextField(table.name);
+        JSpinner energy = new JSpinner(new SpinnerNumberModel(table.energyCost, 0, 999, 1));
+        JSpinner repeatEnergy = new JSpinner(
+                new SpinnerNumberModel(table.repeatEnergyCost, 0, 999, 1));
+        JSpinner alternateEnergy = new JSpinner(
+                new SpinnerNumberModel(table.alternateEnergyCost, 0, 999, 1));
+        JSpinner maxUses = new JSpinner(new SpinnerNumberModel(table.maxUses, 0, 999, 1));
+        JSpinner maxItems = new JSpinner(new SpinnerNumberModel(table.maxItems, 1, 20, 1));
+        JSpinner draws = new JSpinner(new SpinnerNumberModel(table.drawsPerUse, 1, 20, 1));
+        JSpinner difficulty = new JSpinner(new SpinnerNumberModel(table.testDifficulty, 0, 40, 1));
+        JSpinner alternateDifficulty =
+                new JSpinner(new SpinnerNumberModel(table.alternateTestDifficulty, 0, 40, 1));
+        JComboBox<String> testSkill = new JComboBox<>();
+        testSkill.addItem("Nenhuma");
+        for (String skill : MapLayout.SKILLS) testSkill.addItem(skill);
+        testSkill.setSelectedItem(table.testSkillName.isEmpty() ? "Nenhuma" : table.testSkillName);
+        JCheckBox duplicates = new JCheckBox("Permitir repetir o mesmo item", table.allowDuplicates);
+        JPanel fields = new JPanel(new GridLayout(0, 2, 5, 5));
+        fields.add(new JLabel("Nome"));
+        fields.add(name);
+        fields.add(new JLabel("Custo de energia"));
+        fields.add(energy);
+        fields.add(new JLabel("Custo nas buscas seguintes"));
+        fields.add(repeatEnergy);
+        fields.add(new JLabel("Custo alternativo (ex.: lockpick)"));
+        fields.add(alternateEnergy);
+        fields.add(new JLabel("Usos máximos (0 = ilimitado)"));
+        fields.add(maxUses);
+        fields.add(new JLabel("Máximo de tipos por busca"));
+        fields.add(maxItems);
+        fields.add(new JLabel("Itens sorteados por botão"));
+        fields.add(draws);
+        fields.add(new JLabel("Perícia do teste (Nenhuma = sem teste)"));
+        fields.add(testSkill);
+        fields.add(new JLabel("Dificuldade principal"));
+        fields.add(difficulty);
+        fields.add(new JLabel("Dificuldade alternativa"));
+        fields.add(alternateDifficulty);
+        fields.add(new JLabel("Itens duplicados"));
+        fields.add(duplicates);
+
+        String[] tierLabels = {"Incomum", "Raro", "Muito raro", "Lendário"};
+        int[] minimumScores = {table.uncommonMinScore, table.rareMinScore,
+                table.veryRareMinScore, table.legendaryMinScore};
+        int[] chances = {table.uncommonChance, table.rareChance,
+                table.veryRareChance, table.legendaryChance};
+        JSpinner[] scoreFields = new JSpinner[tierLabels.length];
+        JSpinner[] chanceFields = new JSpinner[tierLabels.length];
+        for (int index = 0; index < tierLabels.length; index++) {
+            scoreFields[index] = new JSpinner(
+                    new SpinnerNumberModel(minimumScores[index], 0, 100, 1));
+            chanceFields[index] = new JSpinner(
+                    new SpinnerNumberModel(chances[index], 0, 100, 1));
+            fields.add(new JLabel(tierLabels[index] + " a partir da pontuação"));
+            fields.add(scoreFields[index]);
+            fields.add(new JLabel("Chance " + tierLabels[index] + " (%)"));
+            fields.add(chanceFields[index]);
+        }
+        JScrollPane scroll = new JScrollPane(fields);
+        scroll.setPreferredSize(new Dimension(380, 420));
+        if (JOptionPane.showConfirmDialog(this, scroll, "Configurar tabela de loot",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String editedName = name.getText().trim();
+        if (editedName.isEmpty() || editedName.length() > 80) {
+            showError("O nome precisa ter entre 1 e 80 caracteres.");
+            return;
+        }
+        String editedSkill = "Nenhuma".equals(testSkill.getSelectedItem())
+                ? "" : (String) testSkill.getSelectedItem();
+        int editedDifficulty = ((Number) difficulty.getValue()).intValue();
+        if (!editedSkill.isEmpty() && editedDifficulty == 0) {
+            showError("Um teste com perícia precisa ter dificuldade entre 1 e 40.");
+            return;
+        }
+        table.name = editedName;
+        table.energyCost = ((Number) energy.getValue()).intValue();
+        table.repeatEnergyCost = ((Number) repeatEnergy.getValue()).intValue();
+        table.alternateEnergyCost = ((Number) alternateEnergy.getValue()).intValue();
+        table.maxUses = ((Number) maxUses.getValue()).intValue();
+        table.maxItems = ((Number) maxItems.getValue()).intValue();
+        table.drawsPerUse = ((Number) draws.getValue()).intValue();
+        table.testSkillName = editedSkill;
+        table.testDifficulty = editedDifficulty;
+        table.alternateTestDifficulty =
+                ((Number) alternateDifficulty.getValue()).intValue();
+        table.allowDuplicates = duplicates.isSelected();
+        table.uncommonMinScore = ((Number) scoreFields[0].getValue()).intValue();
+        table.rareMinScore = ((Number) scoreFields[1].getValue()).intValue();
+        table.veryRareMinScore = ((Number) scoreFields[2].getValue()).intValue();
+        table.legendaryMinScore = ((Number) scoreFields[3].getValue()).intValue();
+        table.uncommonChance = ((Number) chanceFields[0].getValue()).intValue();
+        table.rareChance = ((Number) chanceFields[1].getValue()).intValue();
+        table.veryRareChance = ((Number) chanceFields[2].getValue()).intValue();
+        table.legendaryChance = ((Number) chanceFields[3].getValue()).intValue();
+        lootTableList.repaint();
+        updateLootTableDetails();
+        statusLabel.setText("Configuração da tabela atualizada.");
+    }
+
+    private void editLootEntry(MapLayout.LootEntry existing) {
+        MapLayout.LootTable table = lootTableList.getSelectedValue();
+        if (table == null) {
+            showError("Selecione uma tabela de loot primeiro.");
+            return;
+        }
+        JTextField itemName = new JTextField(existing == null ? "" : existing.itemName);
+        JComboBox<MapLayout.LootRarity> rarity =
+                new JComboBox<>(MapLayout.LootRarity.values());
+        rarity.setSelectedItem(existing == null
+                ? MapLayout.LootRarity.COMMON : existing.rarity);
+        JSpinner weight = new JSpinner(new SpinnerNumberModel(
+                existing == null ? 1 : existing.weight, 1, 100, 1));
+        JSpinner minAmount = new JSpinner(new SpinnerNumberModel(
+                existing == null ? 1 : existing.minAmount, 1, 999999, 1));
+        JSpinner maxAmount = new JSpinner(new SpinnerNumberModel(
+                existing == null ? 1 : existing.maxAmount, 1, 999999, 1));
+        JPanel fields = new JPanel(new GridLayout(0, 2, 5, 5));
+        fields.add(new JLabel("Nome do item"));
+        fields.add(itemName);
+        fields.add(new JLabel("Raridade"));
+        fields.add(rarity);
+        fields.add(new JLabel("Peso relativo"));
+        fields.add(weight);
+        fields.add(new JLabel("Quantidade mínima"));
+        fields.add(minAmount);
+        fields.add(new JLabel("Quantidade máxima"));
+        fields.add(maxAmount);
+        if (JOptionPane.showConfirmDialog(this, fields, "Item da tabela de loot",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String name = itemName.getText().trim();
+        int minimum = ((Number) minAmount.getValue()).intValue();
+        int maximum = ((Number) maxAmount.getValue()).intValue();
+        if (name.isEmpty() || name.length() > 80 || maximum < minimum) {
+            showError("Informe um nome de item válido e uma quantidade máxima maior ou igual à mínima.");
+            return;
+        }
+        if (existing == null) {
+            existing = new MapLayout.LootEntry(name,
+                    (MapLayout.LootRarity) rarity.getSelectedItem(),
+                    ((Number) weight.getValue()).intValue(), minimum, maximum);
+            table.entries.add(existing);
+        } else {
+            existing.itemName = name;
+            existing.rarity = (MapLayout.LootRarity) rarity.getSelectedItem();
+            existing.weight = ((Number) weight.getValue()).intValue();
+            existing.minAmount = minimum;
+            existing.maxAmount = maximum;
+        }
+        refreshLootEntries(existing);
+        statusLabel.setText("Item de loot atualizado.");
+    }
+
+    private void removeLootEntry() {
+        MapLayout.LootTable table = lootTableList.getSelectedValue();
+        MapLayout.LootEntry entry = lootEntryList.getSelectedValue();
+        if (table == null || entry == null) return;
+        table.entries.remove(entry);
+        refreshLootEntries(null);
+        statusLabel.setText("Item removido da tabela de loot.");
+    }
+
+    private void refreshLootEditors(MapLayout.LootTable selected) {
+        String selectedId = selected == null ? null : selected.id;
+        updatingFields = true;
+        lootTableModel.clear();
+        buttonLootTable.removeAllItems();
+        for (MapLayout.LootTable table : layout.lootTables.values()) {
+            lootTableModel.addElement(table);
+            buttonLootTable.addItem(table);
+        }
+        selected = selectedId == null ? null : layout.lootTable(selectedId);
+        lootTableList.setSelectedValue(selected, true);
+        if (selected == null && !lootTableModel.isEmpty()) {
+            lootTableList.setSelectedIndex(0);
+        }
+        refreshLootEntries();
+        updateLootTableDetails();
+        updatingFields = false;
+        refreshButtonActionFields();
+    }
+
+    private void refreshLootEntries() {
+        refreshLootEntries(lootEntryList.getSelectedValue());
+    }
+
+    private void refreshLootEntries(MapLayout.LootEntry selected) {
+        lootEntryModel.clear();
+        MapLayout.LootTable table = lootTableList.getSelectedValue();
+        if (table != null) {
+            for (MapLayout.LootEntry entry : table.entries) {
+                lootEntryModel.addElement(entry);
+            }
+        }
+        lootEntryList.setSelectedValue(selected, true);
+    }
+
+    private void updateLootTableDetails() {
+        MapLayout.LootTable table = lootTableList.getSelectedValue();
+        if (table == null) {
+            lootTableDetails.setText("Selecione uma tabela de loot.");
+            return;
+        }
+        lootTableDetails.setText(table.entries.size() + " item(ns)  ·  "
+                + table.energyCost + " energia  ·  "
+                + (table.maxUses == 0 ? "usos ilimitados" : table.maxUses + " uso(s)"));
     }
 
     private void applyCatalogItemToButton() {
@@ -771,6 +1111,9 @@ public final class MapEditor extends JFrame {
         if (button == null) return;
         button.label = buttonLabelField.getText();
         button.action = (MapLayout.ButtonAction) buttonActionCombo.getSelectedItem();
+        MapLayout.LootTable selectedLootTable =
+                (MapLayout.LootTable) buttonLootTable.getSelectedItem();
+        button.lootTableId = selectedLootTable == null ? "" : selectedLootTable.id;
         button.text = buttonTextArea.getText();
         MapLayout.Room target = (MapLayout.Room) buttonTargetRoom.getSelectedItem();
         button.targetRoomId = target == null ? 0 : target.id;
@@ -821,6 +1164,8 @@ public final class MapEditor extends JFrame {
         buttonLabelField.setText(selected == null ? "" : selected.label);
         buttonActionCombo.setSelectedItem(selected == null
                 ? MapLayout.ButtonAction.MESSAGE : selected.action);
+        buttonLootTable.setSelectedItem(selected == null
+                ? null : layout.lootTable(selected.lootTableId));
         buttonTextArea.setText(selected == null ? "" : selected.text);
         buttonFailureTextArea.setText(selected == null ? "" : selected.failureText);
         buttonTargetRoom.setSelectedItem(selected == null
@@ -855,6 +1200,7 @@ public final class MapEditor extends JFrame {
         boolean enabled = selected != null;
         buttonLabelField.setEnabled(enabled);
         buttonActionCombo.setEnabled(enabled);
+        buttonLootTable.setEnabled(enabled);
         buttonTextArea.setEnabled(enabled);
         buttonTargetRoom.setEnabled(enabled);
         buttonItemName.setEnabled(enabled);
@@ -882,8 +1228,10 @@ public final class MapEditor extends JFrame {
 
     private void refreshButtonActionFields() {
         MapLayout.ButtonAction action = (MapLayout.ButtonAction) buttonActionCombo.getSelectedItem();
-        boolean selected = selectedButton() != null;
+        MapLayout.RoomButton button = selectedButton();
+        boolean selected = button != null;
         buttonTargetRoom.setEnabled(selected && action == MapLayout.ButtonAction.MOVE);
+        buttonLootTable.setEnabled(selected && action == MapLayout.ButtonAction.LOOT);
         buttonItemName.setEnabled(selected && action == MapLayout.ButtonAction.INVENTORY);
         buttonItemQuantity.setEnabled(selected && action == MapLayout.ButtonAction.INVENTORY);
         buttonInventoryOperation.setEnabled(selected && action == MapLayout.ButtonAction.INVENTORY);
@@ -893,7 +1241,9 @@ public final class MapEditor extends JFrame {
         buttonChanceSpinner.setEnabled(selected && action == MapLayout.ButtonAction.CHANCE_CHECK);
         buttonFailureTextArea.setEnabled(selected
                 && (action == MapLayout.ButtonAction.SKILL_CHECK
-                        || action == MapLayout.ButtonAction.CHANCE_CHECK));
+                        || action == MapLayout.ButtonAction.CHANCE_CHECK
+                        || action == MapLayout.ButtonAction.LOOT
+                        || !button.requiredItemName.isBlank()));
         Object requiredItem = buttonRequiredItemName.getEditor().getItem();
         buttonRequiredItemQuantity.setEnabled(selected
                 && requiredItem != null && !requiredItem.toString().isBlank());
@@ -964,6 +1314,7 @@ public final class MapEditor extends JFrame {
         }
         updatingFields = false;
         updateSelectedConnectionFields();
+        refreshLootEditors(lootTableList.getSelectedValue());
         refreshButtonList();
         refreshCampaignButtons();
         pathLabel.setText("Arquivo aberto: " + currentFile);

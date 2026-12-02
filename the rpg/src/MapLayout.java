@@ -21,7 +21,7 @@ import java.util.Set;
 public final class MapLayout {
     public static final String FILE_NAME = "mapa-rpg.json";
     private static final String FORMAT = "changed-rpg-map";
-    private static final int CURRENT_VERSION = 10;
+    private static final int CURRENT_VERSION = 11;
     private static final int MAX_ROOMS = 200;
     private static final int MAX_TITLE_LENGTH = 80;
     private static final int MAX_TEXT_LENGTH = 12000;
@@ -293,6 +293,7 @@ public final class MapLayout {
 
     public final List<Room> rooms = new ArrayList<>();
     public final Set<Connection> connections = new LinkedHashSet<>();
+    public final Map<String, LootTable> lootTables = new LinkedHashMap<>();
     public int nextId = 1;
     public int nextButtonId = 1;
 
@@ -318,7 +319,8 @@ public final class MapLayout {
         INVENTORY("Modificar inventário"),
         COMBAT("Iniciar combate"),
         SKILL_CHECK("Teste de perícia"),
-        CHANCE_CHECK("Teste de chance");
+        CHANCE_CHECK("Teste de chance"),
+        LOOT("Abrir caixa de loot");
 
         private final String label;
 
@@ -340,6 +342,86 @@ public final class MapLayout {
         }
 
         @Override public String toString() { return label; }
+    }
+
+    public enum LootRarity {
+        COMMON("Comum"),
+        UNCOMMON("Incomum"),
+        RARE("Raro"),
+        VERY_RARE("Muito raro"),
+        LEGENDARY("Lendário");
+
+        private final String label;
+
+        LootRarity(String label) {
+            this.label = label;
+        }
+
+        @Override public String toString() { return label; }
+    }
+
+    public static final class LootEntry {
+        public String itemName;
+        public LootRarity rarity;
+        public int weight;
+        public int minAmount;
+        public int maxAmount;
+
+        public LootEntry(String itemName, LootRarity rarity, int weight,
+                int minAmount, int maxAmount) {
+            this.itemName = itemName;
+            this.rarity = rarity;
+            this.weight = weight;
+            this.minAmount = minAmount;
+            this.maxAmount = maxAmount;
+        }
+
+        @Override public String toString() {
+            return itemName + "  ·  " + rarity + "  ·  peso " + weight
+                    + "  ·  " + minAmount + "-" + maxAmount;
+        }
+    }
+
+    public static final class LootTable {
+        public final String id;
+        public String name;
+        public final List<LootEntry> entries = new ArrayList<>();
+        public int energyCost;
+        public int repeatEnergyCost;
+        public int alternateEnergyCost;
+        public int maxUses;
+        public int maxItems;
+        public int drawsPerUse;
+        public boolean allowDuplicates;
+        public String testSkillName;
+        public int testDifficulty;
+        public int alternateTestDifficulty;
+        public int uncommonMinScore;
+        public int uncommonChance;
+        public int rareMinScore;
+        public int rareChance;
+        public int veryRareMinScore;
+        public int veryRareChance;
+        public int legendaryMinScore;
+        public int legendaryChance;
+
+        public LootTable(String id, String name) {
+            this.id = id;
+            this.name = name;
+            this.maxItems = 1;
+            this.drawsPerUse = 1;
+            this.testSkillName = "";
+            this.uncommonMinScore = 8;
+            this.uncommonChance = 30;
+            this.rareMinScore = 12;
+            this.rareChance = 45;
+            this.veryRareMinScore = 18;
+            this.veryRareChance = 12;
+            this.legendaryMinScore = 22;
+            this.legendaryChance = 5;
+        }
+
+        @Override public String toString() { return name; }
     }
 
     public enum EnemyType {
@@ -430,6 +512,7 @@ public final class MapLayout {
         public String text;
         public int targetRoomId;
         public String itemName;
+        public String lootTableId;
         public int itemQuantity;
         public InventoryOperation inventoryOperation;
         public EnemyType enemyType;
@@ -456,6 +539,7 @@ public final class MapLayout {
             this.action = ButtonAction.MESSAGE;
             this.text = "";
             this.itemName = "";
+            this.lootTableId = "";
             this.itemQuantity = 1;
             this.inventoryOperation = InventoryOperation.ADD;
             this.enemyType = EnemyType.WHITE_GOO;
@@ -559,7 +643,96 @@ public final class MapLayout {
         map.connections.add(new Connection(5, 6));
         map.nextId = 7;
         map.nextButtonId = 1;
+        for (LootTable table : defaultLootTables()) {
+            map.lootTables.put(table.id, table);
+        }
         return map;
+    }
+
+    public static List<LootTable> defaultLootTables() {
+        List<LootTable> tables = new ArrayList<>();
+
+        LootTable room2 = lootTable("room2_crates", "Caixas da sala 02", 4, 2, 4);
+        room2.repeatEnergyCost = 10;
+        addCommonLoot(room2);
+        addRareLoot(room2, true);
+        addLoot(room2, "Desinfetante", LootRarity.VERY_RARE, 1, 1, 2);
+        tables.add(room2);
+
+        LootTable room3 = lootTable("room3_crates", "Caixas da sala 03", 4, 1, 3);
+        addCommonLoot(room3);
+        addRareLoot(room3, true);
+        addLoot(room3, "Desinfetante", LootRarity.VERY_RARE, 1, 1, 2);
+        tables.add(room3);
+
+        LootTable ironBoxes = lootTable("room4_iron_boxes", "Caixas de ferro da sala 04", 9, 2, 5);
+        ironBoxes.alternateEnergyCost = 2;
+        ironBoxes.testDifficulty = 18;
+        ironBoxes.alternateTestDifficulty = 12;
+        ironBoxes.allowDuplicates = true;
+        addLoot(ironBoxes, "Laranjas", LootRarity.COMMON, 1, 2, 6);
+        addLoot(ironBoxes, "Papéis", LootRarity.COMMON, 1, 1, 8);
+        addLoot(ironBoxes, "Papelão", LootRarity.COMMON, 1, 3, 8);
+        addLoot(ironBoxes, "Pedaços de tecido", LootRarity.COMMON, 1, 3, 6);
+        addLoot(ironBoxes, "Saco de algodão 500g", LootRarity.COMMON, 2, 1, 1);
+        addLoot(ironBoxes, "Pano limpo", LootRarity.COMMON, 2, 1, 1);
+        addLoot(ironBoxes, "Grampos de metal", LootRarity.COMMON, 2, 3, 6);
+        addLoot(ironBoxes, "Garrafa de álcool 200g", LootRarity.COMMON, 1, 200, 300);
+        addLoot(ironBoxes, "Livro de medicina", LootRarity.COMMON, 2, 1, 1);
+        addLoot(ironBoxes, "Desinfetante", LootRarity.COMMON, 1, 1, 1);
+        addLoot(ironBoxes, "Placa de ferro", LootRarity.COMMON, 1, 1, 1);
+        tables.add(ironBoxes);
+
+        LootTable room5 = lootTable("room5_small_crates", "Caixas pequenas da sala 05", 5, 1, 3);
+        room5.testDifficulty = 8;
+        room5.alternateTestDifficulty = 15;
+        addCommonLoot(room5);
+        addRareLoot(room5, true);
+        addLoot(room5, "Desinfetante", LootRarity.VERY_RARE, 1, 1, 2);
+        tables.add(room5);
+
+        LootTable warehouse = lootTable("warehouse_crates", "Caixas do armazém", 11, 5, 6);
+        warehouse.testDifficulty = 8;
+        warehouse.alternateTestDifficulty = 15;
+        addCommonLoot(warehouse);
+        addLoot(warehouse, "Placa de ferro", LootRarity.COMMON, 1, 1, 1);
+        addRareLoot(warehouse, false);
+        addLoot(warehouse, "Latinha de comida lacrada", LootRarity.RARE, 1, 1, 2);
+        addLoot(warehouse, "Peso de academia", LootRarity.RARE, 1, 1, 1);
+        addLoot(warehouse, "Desinfetante", LootRarity.VERY_RARE, 1, 1, 2);
+        tables.add(warehouse);
+
+        return tables;
+    }
+
+    private static LootTable lootTable(String id, String name,
+            int energyCost, int maxUses, int maxItems) {
+        LootTable table = new LootTable(id, name);
+        table.energyCost = energyCost;
+        table.maxUses = maxUses;
+        table.maxItems = maxItems;
+        return table;
+    }
+
+    private static void addCommonLoot(LootTable table) {
+        addLoot(table, "Laranjas", LootRarity.COMMON, 1, 1, 5);
+        addLoot(table, "Papéis", LootRarity.COMMON, 1, 1, 8);
+        addLoot(table, "Papelão", LootRarity.COMMON, 1, 2, 6);
+        addLoot(table, "Pedaços de tecido", LootRarity.COMMON, 1, 2, 5);
+    }
+
+    private static void addRareLoot(LootTable table, boolean includeIron) {
+        addLoot(table, "Saco de algodão 500g", LootRarity.RARE, 1, 1, 1);
+        addLoot(table, "Pano limpo", LootRarity.RARE, 1, 1, 2);
+        addLoot(table, "Grampos de metal", LootRarity.RARE, 1, 2, 5);
+        addLoot(table, "Garrafa de álcool 200g", LootRarity.RARE, 1, 200, 300);
+        addLoot(table, "Livro de medicina", LootRarity.RARE, 1, 1, 1);
+        if (includeIron) addLoot(table, "Placa de ferro", LootRarity.RARE, 1, 1, 1);
+    }
+
+    private static void addLoot(MapLayout.LootTable table, String itemName,
+            LootRarity rarity, int weight, int minAmount, int maxAmount) {
+        table.entries.add(new LootEntry(itemName, rarity, weight, minAmount, maxAmount));
     }
 
     public Room room(int id) {
@@ -567,6 +740,10 @@ public final class MapLayout {
             if (room.id == id) return room;
         }
         return null;
+    }
+
+    public LootTable lootTable(String id) {
+        return lootTables.get(id);
     }
 
     public static Path findGameMapFile() {
@@ -643,6 +820,18 @@ public final class MapLayout {
         }
 
         MapLayout map = new MapLayout();
+        if (root.containsKey("lootTables")) {
+            for (Object serializedTable : array(root.get("lootTables"), "lootTables")) {
+                LootTable table = parseLootTable(object(serializedTable, "tabela de loot"));
+                if (map.lootTables.put(table.id, table) != null) {
+                    throw invalid("Os IDs das tabelas de loot precisam ser exclusivos.");
+                }
+            }
+        } else {
+            for (LootTable table : defaultLootTables()) {
+                map.lootTables.put(table.id, table);
+            }
+        }
         Set<Integer> ids = new LinkedHashSet<>();
         for (Object serializedRoom : serializedRooms) {
             Map<String, Object> data = object(serializedRoom, "sala");
@@ -732,6 +921,62 @@ public final class MapLayout {
         return map;
     }
 
+    private static LootTable parseLootTable(Map<String, Object> data) {
+        String id = string(data.get("id"), "lootTable.id");
+        LootTable table = new LootTable(id, string(data.get("name"), "lootTable.name"));
+        table.energyCost = integer(data.get("energyCost"), "lootTable.energyCost");
+        table.repeatEnergyCost = data.containsKey("repeatEnergyCost")
+                ? integer(data.get("repeatEnergyCost"), "lootTable.repeatEnergyCost") : 0;
+        table.alternateEnergyCost = data.containsKey("alternateEnergyCost")
+                ? integer(data.get("alternateEnergyCost"), "lootTable.alternateEnergyCost") : 0;
+        table.maxUses = integer(data.get("maxUses"), "lootTable.maxUses");
+        table.maxItems = data.containsKey("maxItems")
+                ? integer(data.get("maxItems"), "lootTable.maxItems") : 1;
+        table.drawsPerUse = data.containsKey("drawsPerUse")
+                ? integer(data.get("drawsPerUse"), "lootTable.drawsPerUse") : 1;
+        table.allowDuplicates = data.containsKey("allowDuplicates")
+                && bool(data.get("allowDuplicates"), "lootTable.allowDuplicates");
+        table.testSkillName = data.containsKey("testSkill")
+                ? string(data.get("testSkill"), "lootTable.testSkill") : "";
+        table.testDifficulty = data.containsKey("testDifficulty")
+                ? integer(data.get("testDifficulty"), "lootTable.testDifficulty") : 0;
+        table.alternateTestDifficulty = data.containsKey("alternateTestDifficulty")
+                ? integer(data.get("alternateTestDifficulty"), "lootTable.alternateTestDifficulty") : 0;
+        table.uncommonMinScore = data.containsKey("uncommonMinScore")
+                ? integer(data.get("uncommonMinScore"), "lootTable.uncommonMinScore") : 8;
+        table.uncommonChance = data.containsKey("uncommonChance")
+                ? integer(data.get("uncommonChance"), "lootTable.uncommonChance") : 30;
+        table.rareMinScore = data.containsKey("rareMinScore")
+                ? integer(data.get("rareMinScore"), "lootTable.rareMinScore") : 12;
+        table.rareChance = data.containsKey("rareChance")
+                ? integer(data.get("rareChance"), "lootTable.rareChance") : 45;
+        table.veryRareMinScore = data.containsKey("veryRareMinScore")
+                ? integer(data.get("veryRareMinScore"), "lootTable.veryRareMinScore") : 18;
+        table.veryRareChance = data.containsKey("veryRareChance")
+                ? integer(data.get("veryRareChance"), "lootTable.veryRareChance") : 12;
+        table.legendaryMinScore = data.containsKey("legendaryMinScore")
+                ? integer(data.get("legendaryMinScore"), "lootTable.legendaryMinScore") : 22;
+        table.legendaryChance = data.containsKey("legendaryChance")
+                ? integer(data.get("legendaryChance"), "lootTable.legendaryChance") : 5;
+        for (Object serializedEntry : array(data.get("entries"), "lootTable.entries")) {
+            Map<String, Object> entry = object(serializedEntry, "item de loot");
+            String rarityName = string(entry.get("rarity"), "lootEntry.rarity");
+            LootRarity rarity;
+            try {
+                rarity = LootRarity.valueOf(rarityName);
+            } catch (IllegalArgumentException exception) {
+                throw invalid("Raridade de loot não reconhecida: " + rarityName + ".");
+            }
+            table.entries.add(new LootEntry(
+                    string(entry.get("item"), "lootEntry.item"),
+                    rarity,
+                    integer(entry.get("weight"), "lootEntry.weight"),
+                    integer(entry.get("minAmount"), "lootEntry.minAmount"),
+                    integer(entry.get("maxAmount"), "lootEntry.maxAmount")));
+        }
+        return table;
+    }
+
     public void addConnection(int fromId, int toId) {
         addConnection(fromId, toId, defaultCorridorWidth(fromId, toId));
     }
@@ -748,6 +993,45 @@ public final class MapLayout {
 
     public void validate() {
         if (rooms.size() > MAX_ROOMS) throw invalid("O mapa contém salas demais.");
+        if (lootTables.size() > 100) throw invalid("O mapa contém tabelas de loot demais.");
+        for (String requiredId : Arrays.asList("room2_crates", "room3_crates",
+                "room4_iron_boxes", "room5_small_crates", "warehouse_crates")) {
+            if (!lootTables.containsKey(requiredId)) {
+                throw invalid("A tabela de loot obrigatória '" + requiredId + "' foi removida.");
+            }
+        }
+        for (Map.Entry<String, LootTable> tableEntry : lootTables.entrySet()) {
+            LootTable table = tableEntry.getValue();
+            if (table == null || table.id == null || tableEntry.getKey() == null
+                    || !tableEntry.getKey().equals(table.id)
+                    || !table.id.matches("[A-Za-z0-9_-]{1,60}")
+                    || table.name == null || table.name.isBlank()
+                    || table.name.length() > MAX_TITLE_LENGTH
+                    || table.entries == null || table.entries.size() > 200
+                    || table.energyCost < 0 || table.energyCost > 999
+                    || table.repeatEnergyCost < 0 || table.repeatEnergyCost > 999
+                    || table.alternateEnergyCost < 0 || table.alternateEnergyCost > 999
+                    || table.maxUses < 0 || table.maxUses > 999
+                    || table.maxItems < 1 || table.maxItems > 20
+                    || table.drawsPerUse < 1 || table.drawsPerUse > 20
+                    || table.testSkillName == null
+                    || (!table.testSkillName.isEmpty() && !SKILLS.contains(table.testSkillName))
+                    || (!table.testSkillName.isEmpty() && table.testDifficulty == 0)
+                    || table.testDifficulty < 0 || table.testDifficulty > 40
+                    || table.alternateTestDifficulty < 0 || table.alternateTestDifficulty > 40) {
+                throw invalid("A configuração de uma tabela de loot é inválida.");
+            }
+            validateRaritySettings(table);
+            for (LootEntry item : table.entries) {
+                if (item == null || item.itemName == null || item.itemName.isBlank()
+                        || item.itemName.length() > MAX_TITLE_LENGTH || item.rarity == null
+                        || item.weight < 1 || item.weight > 100
+                        || item.minAmount < 1 || item.minAmount > 999999
+                        || item.maxAmount < item.minAmount || item.maxAmount > 999999) {
+                    throw invalid("Um item de uma tabela de loot é inválido.");
+                }
+            }
+        }
         Set<Integer> ids = new LinkedHashSet<>();
         Set<Integer> buttonIds = new LinkedHashSet<>();
         int highestId = 0;
@@ -755,6 +1039,7 @@ public final class MapLayout {
             if (room == null || room.id < 1 || !ids.add(room.id)) {
                 throw invalid("Os IDs das salas precisam ser positivos e exclusivos.");
             }
+
             if (room.title == null || room.text == null
                     || room.title.length() > MAX_TITLE_LENGTH
                     || room.text.length() > MAX_TEXT_LENGTH) {
@@ -811,6 +1096,19 @@ public final class MapLayout {
         }
     }
 
+    private static void validateRaritySettings(LootTable table) {
+        if (table.uncommonMinScore < 0 || table.uncommonMinScore > 100
+                || table.rareMinScore < 0 || table.rareMinScore > 100
+                || table.veryRareMinScore < 0 || table.veryRareMinScore > 100
+                || table.legendaryMinScore < 0 || table.legendaryMinScore > 100
+                || table.uncommonChance < 0 || table.uncommonChance > 100
+                || table.rareChance < 0 || table.rareChance > 100
+                || table.veryRareChance < 0 || table.veryRareChance > 100
+                || table.legendaryChance < 0 || table.legendaryChance > 100) {
+            throw invalid("As chances ou pontuações de raridade são inválidas.");
+        }
+    }
+
     public void write(Path path) throws IOException {
         validate();
         Path target = path.toAbsolutePath().normalize();
@@ -861,6 +1159,7 @@ public final class MapLayout {
                         .append("\", \"text\": \"").append(escape(button.text))
                         .append("\", \"targetRoom\": ").append(button.targetRoomId)
                         .append(", \"itemName\": \"").append(escape(button.itemName))
+                        .append("\", \"lootTableId\": \"").append(escape(button.lootTableId))
                         .append("\", \"itemQuantity\": ").append(button.itemQuantity)
                         .append(", \"inventoryOperation\": \"")
                         .append(operationValue(button.inventoryOperation))
@@ -906,6 +1205,43 @@ public final class MapLayout {
                     .append(", \"corridorWidth\": ").append(connection.corridorWidth).append("}");
         }
         if (!connections.isEmpty()) json.append('\n');
+        json.append("  ],\n  \"lootTables\": [");
+        int tableIndex = 0;
+        for (LootTable table : lootTables.values()) {
+            json.append(tableIndex++ == 0 ? "\n" : ",\n")
+                    .append("    {\"id\": \"").append(escape(table.id))
+                    .append("\", \"name\": \"").append(escape(table.name))
+                    .append("\", \"energyCost\": ").append(table.energyCost)
+                    .append(", \"repeatEnergyCost\": ").append(table.repeatEnergyCost)
+                    .append(", \"alternateEnergyCost\": ").append(table.alternateEnergyCost)
+                    .append(", \"maxUses\": ").append(table.maxUses)
+                    .append(", \"maxItems\": ").append(table.maxItems)
+                    .append(", \"drawsPerUse\": ").append(table.drawsPerUse)
+                    .append(", \"allowDuplicates\": ").append(table.allowDuplicates)
+                    .append(", \"testSkill\": \"").append(escape(table.testSkillName))
+                    .append("\", \"testDifficulty\": ").append(table.testDifficulty)
+                    .append(", \"alternateTestDifficulty\": ").append(table.alternateTestDifficulty)
+                    .append(", \"uncommonMinScore\": ").append(table.uncommonMinScore)
+                    .append(", \"uncommonChance\": ").append(table.uncommonChance)
+                    .append(", \"rareMinScore\": ").append(table.rareMinScore)
+                    .append(", \"rareChance\": ").append(table.rareChance)
+                    .append(", \"veryRareMinScore\": ").append(table.veryRareMinScore)
+                    .append(", \"veryRareChance\": ").append(table.veryRareChance)
+                    .append(", \"legendaryMinScore\": ").append(table.legendaryMinScore)
+                    .append(", \"legendaryChance\": ").append(table.legendaryChance)
+                    .append(", \"entries\": [");
+            for (int itemIndex = 0; itemIndex < table.entries.size(); itemIndex++) {
+                LootEntry item = table.entries.get(itemIndex);
+                json.append(itemIndex == 0 ? "" : ", ")
+                        .append("{\"item\": \"").append(escape(item.itemName))
+                        .append("\", \"rarity\": \"").append(item.rarity.name())
+                        .append("\", \"weight\": ").append(item.weight)
+                        .append(", \"minAmount\": ").append(item.minAmount)
+                        .append(", \"maxAmount\": ").append(item.maxAmount).append("}");
+            }
+            json.append("]}");
+        }
+        if (!lootTables.isEmpty()) json.append('\n');
         return json.append("  ]\n}\n").toString();
     }
 
@@ -929,6 +1265,8 @@ public final class MapLayout {
         button.text = string(data.get("text"), "button.text");
         button.targetRoomId = integer(data.get("targetRoom"), "button.targetRoom");
         button.itemName = string(data.get("itemName"), "button.itemName");
+        button.lootTableId = data.containsKey("lootTableId")
+                ? string(data.get("lootTableId"), "button.lootTableId") : "";
         button.itemQuantity = integer(data.get("itemQuantity"), "button.itemQuantity");
         button.inventoryOperation = parseInventoryOperation(
                 string(data.get("inventoryOperation"), "button.inventoryOperation"));
@@ -978,6 +1316,7 @@ public final class MapLayout {
                 || button.itemQuantity < 1 || button.itemQuantity > 999
                 || button.inventoryOperation == null || button.enemyType == null
                 || button.itemName == null || button.itemName.length() > MAX_TITLE_LENGTH
+                || button.lootTableId == null || button.lootTableId.length() > 60
                 || button.skillName == null || !SKILLS.contains(button.skillName)
                 || button.difficulty < 1 || button.difficulty > 40
                 || button.chancePercent < 0 || button.chancePercent > 100
@@ -1010,6 +1349,12 @@ public final class MapLayout {
         if (button.action == ButtonAction.SKILL_CHECK && button.skillName.isBlank()) {
             throw invalid("Selecione uma perícia para o teste do botão.");
         }
+        if (button.action == ButtonAction.LOOT) {
+            LootTable table = lootTables.get(button.lootTableId);
+            if (table == null || table.entries.isEmpty()) {
+                throw invalid("Selecione uma tabela de loot com pelo menos um item para o botão.");
+            }
+        }
     }
 
     private boolean hasConnection(int firstId, int secondId) {
@@ -1031,6 +1376,7 @@ public final class MapLayout {
             case COMBAT: return "combat";
             case SKILL_CHECK: return "skill_check";
             case CHANCE_CHECK: return "chance_check";
+            case LOOT: return "loot";
             default: throw invalid("Ação de botão não reconhecida.");
         }
     }

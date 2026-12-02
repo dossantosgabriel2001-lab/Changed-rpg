@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.LinkedHashSet;
@@ -149,6 +150,7 @@ public final class RpgScreen extends JPanel {
     private boolean knightVictoryBonusGranted;
     private boolean knightBypassedAwaitingEntry;
     private boolean thirdRoomCratesSearched;
+    private int thirdRoomCrateSearches;
     private int thirdRoomBoxDisassemblies;
     private boolean thirdRoomVisited;
     private boolean knightSkillUpgradeUsed;
@@ -171,6 +173,7 @@ public final class RpgScreen extends JPanel {
     private boolean room5Visited;
     private boolean room5WarehouseVisited;
     private boolean room5SmallCratesSearched;
+    private int room5SmallCrateSearches;
     private boolean room5ComputerCollected;
     private boolean room5ComputerBroken;
     private boolean room5BackupComputerFound;
@@ -564,7 +567,8 @@ public final class RpgScreen extends JPanel {
             "efficientStrikeCounter", "gooConfusedTurns", "enemyDistractedTurns", "medicineBookReadProgress", "medicineBookBonus",
             "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus", "knightStunTurns",
             "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
-            "thirdRoomBoxDisassemblies", "permanentMaxHpBonus", "permanentMaxEnergyBonus",
+            "thirdRoomBoxDisassemblies", "thirdRoomCrateSearches", "room5SmallCrateSearches",
+            "permanentMaxHpBonus", "permanentMaxEnergyBonus",
             "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
             "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses", "autocontrolTrainingProgress",
             "robotAttackModuleLevel", "robotDisinfectionModuleLevel", "robotLatexStorageLevel",
@@ -760,7 +764,8 @@ public final class RpgScreen extends JPanel {
             "efficientStrikeCounter", "gooConfusedTurns", "enemyDistractedTurns", "medicineBookReadProgress", "medicineBookBonus",
             "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus", "knightStunTurns",
             "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
-            "thirdRoomBoxDisassemblies", "permanentMaxHpBonus", "permanentMaxEnergyBonus",
+            "thirdRoomBoxDisassemblies", "thirdRoomCrateSearches", "room5SmallCrateSearches",
+            "permanentMaxHpBonus", "permanentMaxEnergyBonus",
             "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
             "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses", "autocontrolTrainingProgress",
             "robotAttackModuleLevel", "robotDisinfectionModuleLevel", "robotLatexStorageLevel",
@@ -780,14 +785,22 @@ public final class RpgScreen extends JPanel {
         int restoredRoom = sessionInt(state, "currentRoom", currentRoom);
         currentRoom = restoredRoom >= 1 && restoredRoom <= 6 ? restoredRoom
                 : mapLayout().room(restoredRoom) != null ? restoredRoom : 1;
+        if (!state.containsKey("thirdRoomCrateSearches") && thirdRoomCratesSearched) {
+            thirdRoomCrateSearches = 1;
+        }
+        if (!state.containsKey("room5SmallCrateSearches") && room5SmallCratesSearched) {
+            room5SmallCrateSearches = 1;
+        }
         restoreCustomMapProgress(state);
         currentDay = Math.max(1, currentDay);
         ideaDifficulty = Math.max(10, ideaDifficulty);
         maximumBoxDisassemblies = clamp(maximumBoxDisassemblies, 2, 3);
-        fourthRoomLootCollected = clamp(fourthRoomLootCollected, 0, 2);
-        fourthRoomForceDifficulty = clamp(fourthRoomForceDifficulty, 2, 18);
+        fourthRoomLootCollected = clamp(fourthRoomLootCollected, 0, 999);
+        fourthRoomForceDifficulty = clamp(fourthRoomForceDifficulty, 1, 40);
+        thirdRoomCrateSearches = clamp(thirdRoomCrateSearches, 0, 999);
+        room5SmallCrateSearches = clamp(room5SmallCrateSearches, 0, 999);
         thirdRoomBoxDisassemblies = clamp(thirdRoomBoxDisassemblies, 0, 2);
-        room5WarehouseCrateSearches = clamp(room5WarehouseCrateSearches, 0, 5);
+        room5WarehouseCrateSearches = clamp(room5WarehouseCrateSearches, 0, 999);
         room5WarehouseBoxDisassemblies = clamp(room5WarehouseBoxDisassemblies, 0, 5);
         gymWeightUses = clamp(gymWeightUses, 0, 4);
         robotAttackModuleLevel = clamp(robotAttackModuleLevel, 0, 3);
@@ -1956,15 +1969,21 @@ public final class RpgScreen extends JPanel {
             status.append("\nCódigo da porta esquerda: 0189");
         }
         if (currentRoom == 4 && fourthRoomBoxesInspected) {
+            int maxUses = mapLayout().lootTable("room4_iron_boxes").maxUses;
             status.append("\nCaixas de ferro: ").append(fourthRoomLootCollected)
-                    .append("/2 abertas; ").append(fourthRoomBoxAttempts).append(" tentativas");
+                    .append("/").append(maxUses == 0 ? "ilimitado" : maxUses)
+                    .append(" abertas; ").append(fourthRoomBoxAttempts).append(" tentativas");
         }
         if (currentRoom == 5) {
-            status.append("\nCaixas pequenas: ").append(room5SmallCratesSearched ? "vasculhadas" : "não vasculhadas");
+            MapLayout.LootTable table = mapLayout().lootTable("room5_small_crates");
+            status.append("\nCaixas pequenas: ").append(room5SmallCrateSearches).append("/")
+                    .append(table.maxUses == 0 ? "ilimitado" : table.maxUses);
             status.append("\nComputador: ").append(room5ComputerCollected ? "retirado" : room5ComputerBroken ? "quebrado" : "disponível");
         }
         if (currentRoom == 6) {
-            status.append("\nBusca do armazém: ").append(room5WarehouseCrateSearches).append("/5");
+            MapLayout.LootTable table = mapLayout().lootTable("warehouse_crates");
+            status.append("\nBusca do armazém: ").append(room5WarehouseCrateSearches).append("/")
+                    .append(table.maxUses == 0 ? "ilimitado" : table.maxUses);
             status.append("\nPapelão do armazém: ").append(room5WarehouseBoxDisassemblies).append("/5");
         }
         if (temporaryMaxEnergyBonus > 0) {
@@ -3056,32 +3075,41 @@ public final class RpgScreen extends JPanel {
         }
         for (MapLayout.RoomButton button : current.buttons) {
             int used = customButtonUses.getOrDefault(button.id, 0);
+            int maxUses = mapButtonMaxUses(button);
+            int energyCost = mapButtonEnergyCost(button, used);
             String unavailableReason = mapButtonUnavailableReason(button, used);
-            boolean available = unavailableReason == null;
-            String label = button.label + (button.maxUses == 0
-                    ? "" : " [" + used + "/" + button.maxUses + "]")
-                    + (button.energyCost == 0 ? "" : " [" + button.energyCost + " ENERGIA]");
+            boolean requiredItemFailure = isMapButtonBlockedOnlyByRequiredItem(button, used);
+            boolean available = unavailableReason == null || requiredItemFailure;
+            String label = button.label + (maxUses == 0
+                    ? "" : " [" + used + "/" + maxUses + "]")
+                    + (energyCost == 0 ? "" : " [" + energyCost + " ENERGIA]");
             String tooltip = unavailableReason == null
-                    ? button.maxUses == 0 ? "Uso ilimitado."
-                            : "Usado " + used + " de " + button.maxUses + " vez(es)."
-                    : unavailableReason;
+                    ? maxUses == 0 ? "Uso ilimitado."
+                            : "Usado " + used + " de " + maxUses + " vez(es)."
+                    : requiredItemFailure && !button.failureText.isBlank()
+                            ? button.failureText : unavailableReason;
             addActionOption(label, available, tooltip, () -> performRoomButton(button));
         }
     }
 
     private String mapButtonUnavailableReason(MapLayout.RoomButton button, int used) {
-        if (button.maxUses > 0 && used >= button.maxUses) {
-            return "Este botão já foi usado todas as vezes configuradas (" + button.maxUses + ").";
+        return mapButtonUnavailableReason(button, used, true);
+    }
+
+    private String mapButtonUnavailableReason(
+            MapLayout.RoomButton button, int used, boolean checkRequiredItem) {
+        int maxUses = mapButtonMaxUses(button);
+        if (maxUses > 0 && used >= maxUses) {
+            return "Este botão já foi usado todas as vezes configuradas (" + maxUses + ").";
         }
-        if (button.energyCost > 0 && currentEnergy <= button.energyCost) {
-            return "É necessário possuir mais de " + button.energyCost
+        int energyCost = mapButtonEnergyCost(button, used);
+        if (energyCost > 0 && currentEnergy <= energyCost) {
+            return "É necessário possuir mais de " + energyCost
                     + " de energia; energia disponível: " + currentEnergy + ".";
         }
-        if (!button.requiredItemName.isBlank()
-                && inventory.getOrDefault(button.requiredItemName, 0)
-                        < button.requiredItemQuantity) {
-            return "É necessário ter " + button.requiredItemQuantity + "x "
-                    + button.requiredItemName + ".";
+        if (checkRequiredItem) {
+            String requiredItemReason = mapButtonRequiredItemUnavailableReason(button);
+            if (requiredItemReason != null) return requiredItemReason;
         }
         if (!button.requiredSkillName.isBlank()
                 && getSkillValue(button.requiredSkillName) < button.requiredSkillValue) {
@@ -3110,6 +3138,22 @@ public final class RpgScreen extends JPanel {
             return "Não é possível iniciar outro combate enquanto você já está lutando.";
         }
         return null;
+    }
+
+    private String mapButtonRequiredItemUnavailableReason(MapLayout.RoomButton button) {
+        if (!button.requiredItemName.isBlank()
+                && inventory.getOrDefault(button.requiredItemName, 0)
+                        < button.requiredItemQuantity) {
+            return "É necessário ter " + button.requiredItemQuantity + "x "
+                    + button.requiredItemName + ".";
+        }
+        return null;
+    }
+
+    private boolean isMapButtonBlockedOnlyByRequiredItem(
+            MapLayout.RoomButton button, int used) {
+        return mapButtonRequiredItemUnavailableReason(button) != null
+                && mapButtonUnavailableReason(button, used, false) == null;
     }
 
     private boolean mapButtonProgressRequirementMet(
@@ -3191,9 +3235,33 @@ public final class RpgScreen extends JPanel {
     }
 
     private void consumeRoomButtonUse(MapLayout.RoomButton button) {
-        if (button.maxUses > 0) {
+        if (mapButtonMaxUses(button) > 0) {
             customButtonUses.merge(button.id, 1, Integer::sum);
         }
+    }
+
+    private int mapButtonMaxUses(MapLayout.RoomButton button) {
+        if (button.action != MapLayout.ButtonAction.LOOT) return button.maxUses;
+        MapLayout.LootTable table = mapLayout().lootTable(button.lootTableId);
+        if (table == null || table.maxUses == 0) return button.maxUses;
+        return button.maxUses == 0 ? table.maxUses : Math.min(button.maxUses, table.maxUses);
+    }
+
+    private int mapButtonEnergyCost(MapLayout.RoomButton button, int used) {
+        if (button.action != MapLayout.ButtonAction.LOOT || button.energyCost > 0) {
+            return button.energyCost;
+        }
+        MapLayout.LootTable table = mapLayout().lootTable(button.lootTableId);
+        if (table == null) return button.energyCost;
+        return used > 0 && table.repeatEnergyCost > 0
+                ? table.repeatEnergyCost : table.energyCost;
+    }
+
+    private int campaignLootEnergyCost(
+            MapLayout.LootTable table, int completedUses, boolean alternate) {
+        if (alternate && table.alternateEnergyCost > 0) return table.alternateEnergyCost;
+        if (completedUses > 0 && table.repeatEnergyCost > 0) return table.repeatEnergyCost;
+        return table.energyCost;
     }
 
     private void performRoomButton(MapLayout.RoomButton button) {
@@ -3202,11 +3270,16 @@ public final class RpgScreen extends JPanel {
         int used = customButtonUses.getOrDefault(button.id, 0);
         String unavailableReason = mapButtonUnavailableReason(button, used);
         if (unavailableReason != null) {
-            showMapActionError(button, unavailableReason);
+            String message = isMapButtonBlockedOnlyByRequiredItem(button, used)
+                    && !button.failureText.isBlank()
+                            ? button.failureText : unavailableReason;
+            showMapActionError(button, message);
             return;
         }
-        if (button.energyCost > 0
-                && !spendEnergy(button.energyCost, "acionar " + button.label)) return;
+        int buttonEnergyCost = mapButtonEnergyCost(
+                button, customButtonUses.getOrDefault(button.id, 0));
+        if (buttonEnergyCost > 0
+                && !spendEnergy(buttonEnergyCost, "acionar " + button.label)) return;
 
         switch (button.action) {
             case MESSAGE:
@@ -3288,9 +3361,127 @@ public final class RpgScreen extends JPanel {
                 rebuildRoomOptions();
                 break;
             }
+            case LOOT:
+                performLootButton(button);
+                break;
             default:
                 showMapActionError(button, "A ação configurada não é reconhecida.");
         }
+    }
+
+    private void performLootButton(MapLayout.RoomButton button) {
+        MapLayout.LootTable table = mapLayout().lootTable(button.lootTableId);
+        if (table == null) {
+            showMapActionError(button, "A tabela de loot configurada não existe mais.");
+            return;
+        }
+        int score = 0;
+        String testResult = "";
+        boolean success = true;
+        if (!table.testSkillName.isBlank()) {
+            int die = rollDie(20);
+            int bonus = getSkillValue(table.testSkillName);
+            score = die + bonus;
+            score = maybeUsePersistentReroll(20, bonus, table.testDifficulty, score, button.label);
+            success = score >= table.testDifficulty;
+            testResult = "Teste de " + table.testSkillName + ": 1d20 (" + die + ") + "
+                    + formatSigned(bonus) + " = " + score + " (dificuldade "
+                    + table.testDifficulty + ").";
+        }
+        consumeRoomButtonUse(button);
+        if (!success) {
+            String failure = button.failureText.isBlank()
+                    ? "Você não conseguiu abrir a caixa." : button.failureText;
+            if (!testResult.isEmpty()) failure += "\n\n" + testResult;
+            setStory("LOOT // FALHA — " + button.label, failure);
+            addEvent("LOOT // " + button.label + " falhou. " + testResult);
+            rebuildRoomOptions();
+            return;
+        }
+
+        List<MapLayout.LootEntry> found = chooseLootItems(table, score, table.drawsPerUse,
+                Collections.emptySet(), "caixa personalizada: " + table.name);
+        StringBuilder result = new StringBuilder();
+        if (!button.text.isBlank()) result.append(button.text).append("\n\n");
+        if (!testResult.isEmpty()) result.append(testResult).append("\n\n");
+        if (found.isEmpty()) {
+            result.append("A caixa estava vazia ou não tinha itens disponíveis nesta raridade.");
+        } else {
+            result.append("Você encontrou:\n\n");
+            for (MapLayout.LootEntry entry : found) {
+                int amount = randomBetween(entry.minAmount, entry.maxAmount);
+                addItem(entry.itemName, amount);
+                result.append("- **").append(formatLootItem(entry.itemName, amount)).append("**\n");
+            }
+        }
+        setStory("LOOT // " + button.label, result.toString());
+        addEvent("LOOT // " + button.label + ": "
+                + (found.isEmpty() ? "nenhum item" : found.size() + " item(ns) encontrado(s)")
+                + (testResult.isEmpty() ? "." : ". " + testResult));
+        applyMapButtonEffects(button);
+        rebuildRoomOptions();
+    }
+
+    private List<MapLayout.LootEntry> chooseLootItems(MapLayout.LootTable table, int score,
+            int count, Set<String> excludedItemNames, String context) {
+        List<MapLayout.LootEntry> candidates = new ArrayList<>();
+        for (MapLayout.LootEntry entry : table.entries) {
+            if (entry.rarity == MapLayout.LootRarity.COMMON) candidates.add(entry);
+        }
+        addLootRarityCandidates(table, candidates, score, MapLayout.LootRarity.UNCOMMON,
+                table.uncommonMinScore, table.uncommonChance, context);
+        addLootRarityCandidates(table, candidates, score, MapLayout.LootRarity.RARE,
+                table.rareMinScore, table.rareChance, context);
+        addLootRarityCandidates(table, candidates, score, MapLayout.LootRarity.VERY_RARE,
+                table.veryRareMinScore, table.veryRareChance, context);
+        addLootRarityCandidates(table, candidates, score, MapLayout.LootRarity.LEGENDARY,
+                table.legendaryMinScore, table.legendaryChance, context);
+        if (excludedItemNames != null) {
+            candidates.removeIf(entry -> excludedItemNames.contains(entry.itemName));
+        }
+        return drawWeightedLoot(table, candidates, count);
+    }
+
+    private void addLootRarityCandidates(MapLayout.LootTable table,
+            List<MapLayout.LootEntry> candidates, int score, MapLayout.LootRarity rarity,
+            int minimumScore, int chance, String context) {
+        if (score < minimumScore
+                || table.entries.stream().noneMatch(entry -> entry.rarity == rarity)) return;
+        if (!rollPercentage(chance, "chance de encontrar itens " + rarity.toString().toLowerCase()
+                + " em " + context)) return;
+        for (MapLayout.LootEntry entry : table.entries) {
+            if (entry.rarity == rarity) candidates.add(entry);
+        }
+    }
+
+    private List<MapLayout.LootEntry> drawWeightedLoot(MapLayout.LootTable table,
+            List<MapLayout.LootEntry> candidates, int count) {
+        List<MapLayout.LootEntry> available = new ArrayList<>(candidates);
+        List<MapLayout.LootEntry> result = new ArrayList<>();
+        for (int draw = 0; draw < count && !available.isEmpty(); draw++) {
+            int totalWeight = available.stream().mapToInt(entry -> entry.weight).sum();
+            int selection = RANDOM.nextInt(totalWeight);
+            MapLayout.LootEntry selected = null;
+            for (MapLayout.LootEntry entry : available) {
+                selection -= entry.weight;
+                if (selection < 0) {
+                    selected = entry;
+                    break;
+                }
+            }
+            if (selected == null) throw new IllegalStateException("Loot weight selection failed.");
+            result.add(selected);
+            if (!table.allowDuplicates) {
+                String selectedName = selected.itemName;
+                available.removeIf(entry -> entry.itemName.equals(selectedName));
+            }
+        }
+        return result;
+    }
+
+    private static String formatLootItem(String itemName, int amount) {
+        if ("Garrafa de álcool 200g".equals(itemName)) return "Álcool: " + amount + "ml";
+        return itemName + (amount > 1 ? " x" + amount : "");
     }
 
     private void applyMapButtonEffects(MapLayout.RoomButton button) {
@@ -4139,16 +4330,19 @@ public final class RpgScreen extends JPanel {
             addCampaignActionOption("r2.scientist.take_knife", "PEGAR A FACA DA MESA",
                     this::pickUpScientistKnife);
         }
-        if (secondRoomCrateSearches == 0) {
-            addCampaignEnergyActionOption("r2.crates.search",
-                    "PROCURAR UTILITÁRIOS NAS CAIXAS  [4 ENERGIA]",
-                    4, this::searchSecondRoomCrates);
-        } else if (secondRoomCrateSearches == 1) {
-            addCampaignEnergyActionOption("r2.crates.search_again",
-                    "PROCURAR NAS CAIXAS NOVAMENTE  [10 ENERGIA]",
-                    10, this::searchSecondRoomCrates);
+        MapLayout.LootTable room2Loot = mapLayout().lootTable("room2_crates");
+        if (room2Loot.maxUses == 0 || secondRoomCrateSearches < room2Loot.maxUses) {
+            int cost = campaignLootEnergyCost(room2Loot, secondRoomCrateSearches, false);
+            addCampaignEnergyActionOption(secondRoomCrateSearches == 0
+                            ? "r2.crates.search" : "r2.crates.search_again",
+                    (secondRoomCrateSearches == 0
+                            ? "PROCURAR UTILITÁRIOS NAS CAIXAS  ["
+                            : "PROCURAR NAS CAIXAS NOVAMENTE  [")
+                            + cost + " ENERGIA]",
+                    cost, this::searchSecondRoomCrates);
         }
-        if (secondRoomCrateSearches >= 2 && secondRoomBoxDisassemblies < maximumBoxDisassemblies) {
+        if (room2Loot.maxUses > 0 && secondRoomCrateSearches >= room2Loot.maxUses
+                && secondRoomBoxDisassemblies < maximumBoxDisassemblies) {
             addCampaignEnergyActionOption("r2.crates.disassemble",
                     "DESMONTAR AS CAIXAS DE PAPELÃO  [3 ENERGIA]  "
                     + "(" + secondRoomBoxDisassemblies + "/" + maximumBoxDisassemblies + ")", 3, this::disassembleCardboardBoxes);
@@ -4191,18 +4385,26 @@ public final class RpgScreen extends JPanel {
                     "ÁRVORE DE LARANJAS // JÁ COLETADA HOJE", false,
                     "Você já pegou uma laranja hoje. Volte depois de dormir.", () -> { });
         }
-        if (!thirdRoomCratesSearched) {
+        MapLayout.LootTable room3Loot = mapLayout().lootTable("room3_crates");
+        if (room3Loot.maxUses == 0 || thirdRoomCrateSearches < room3Loot.maxUses) {
             addCampaignEnergyActionOption("r3.crates.search",
-                    "PROCURAR NAS CAIXAS  [4 ENERGIA]", 4, this::searchThirdRoomCrates);
-        } else {
+                    "PROCURAR NAS CAIXAS  ["
+                            + campaignLootEnergyCost(room3Loot, thirdRoomCrateSearches, false)
+                            + " ENERGIA]",
+                    campaignLootEnergyCost(room3Loot, thirdRoomCrateSearches, false),
+                    this::searchThirdRoomCrates);
+        }
+        if (thirdRoomCratesSearched) {
             addCampaignActionOption("r3.crates.code_found",
                     "CÓDIGO ENCONTRADO NA PAREDE // 0189", false,
                     "O código pode ser usado na porta trancada à esquerda da sala circular.", () -> { });
-            if (thirdRoomBoxDisassemblies < 2) {
+            if (room3Loot.maxUses > 0 && thirdRoomCrateSearches >= room3Loot.maxUses
+                    && thirdRoomBoxDisassemblies < 2) {
                 addCampaignEnergyActionOption("r3.crates.disassemble",
                         "DESMONTAR AS CAIXAS DE PAPELÃO  [3 ENERGIA]  ("
                         + thirdRoomBoxDisassemblies + "/2)", 3, this::disassembleThirdRoomCardboardBoxes);
-            } else {
+            } else if (room3Loot.maxUses > 0
+                    && thirdRoomCrateSearches >= room3Loot.maxUses) {
                 addCampaignActionOption("r3.crates.disassemble",
                         "CAIXAS DESMONTADAS // 2/2", false,
                         "Você já retirou todos os pedaços de papelão que conseguia dessas caixas.", () -> { });
@@ -4213,6 +4415,7 @@ public final class RpgScreen extends JPanel {
     }
 
     private void rebuildFourthRoomOptions() {
+        MapLayout.LootTable ironLoot = mapLayout().lootTable("room4_iron_boxes");
         if (unlockedIdeaCrafts.contains("Suco de laranja") && !fourthRoomContainerCollected) {
             addCampaignActionOption("r4.collect.container",
                     "PEGAR RECIPIENTE DE VIDRO  [0/1]", this::collectFourthRoomContainer);
@@ -4220,22 +4423,29 @@ public final class RpgScreen extends JPanel {
         if (!fourthRoomBoxesInspected) {
             addCampaignActionOption("r4.boxes.inspect",
                     "VER AS CAIXAS TRANCADAS", this::inspectFourthRoomBoxes);
-        } else if (fourthRoomLootCollected < 2) {
+        } else if (ironLoot.maxUses == 0 || fourthRoomLootCollected < ironLoot.maxUses) {
+            int forceCost = campaignLootEnergyCost(ironLoot, fourthRoomBoxAttempts, false);
             addCampaignEnergyActionOption("r4.boxes.force",
-                    "TENTAR QUEBRAR A CAIXA À FORÇA  [9 ENERGIA]  [DIFICULDADE: "
-                    + fourthRoomForceDifficulty + "]", 9, this::forceOpenFourthRoomBox);
+                    "TENTAR QUEBRAR A CAIXA À FORÇA  [" + forceCost
+                    + " ENERGIA]  [DIFICULDADE: " + fourthRoomForceDifficulty + "]",
+                    forceCost, this::forceOpenFourthRoomBox);
             if (hasItem("Lockpick improvisado")) {
+                int lockpickCost = campaignLootEnergyCost(
+                        ironLoot, fourthRoomBoxAttempts, true);
                 addCampaignEnergyActionOption("r4.boxes.lockpick",
-                        "TENTAR ABRIR UMA CAIXA COM LOCKPICK  [2 ENERGIA]",
-                        2, this::lockpickFourthRoomBox);
+                        "TENTAR ABRIR UMA CAIXA COM LOCKPICK  ["
+                                + lockpickCost + " ENERGIA]",
+                        lockpickCost, this::lockpickFourthRoomBox);
             }
+            String maxLabel = ironLoot.maxUses == 0 ? "ilimitado" : String.valueOf(ironLoot.maxUses);
             addCampaignActionOption("r4.boxes.progress",
-                    "CAIXAS ABERTAS // " + fourthRoomLootCollected + "/2", false,
+                    "CAIXAS ABERTAS // " + fourthRoomLootCollected + "/" + maxLabel, false,
                     "Tentativas realizadas: " + fourthRoomBoxAttempts + ".", () -> { });
         } else {
             addCampaignActionOption("r4.boxes.complete",
-                    "CAIXAS DE FERRO // 2/2 ABERTAS", false,
-                    "As duas caixas de metal deste corredor já foram abertas.", () -> { });
+                    "CAIXAS DE FERRO // " + ironLoot.maxUses + "/" + ironLoot.maxUses
+                            + " ABERTAS", false,
+                    "Todas as caixas configuradas deste corredor já foram abertas.", () -> { });
         }
         addCampaignActionOption("r4.enter.fifth_room", "IR ATÉ A 5ª SALA",
                 this::attemptNextRoomFourthWall);
@@ -4244,6 +4454,7 @@ public final class RpgScreen extends JPanel {
     }
 
     private void rebuildFifthRoomOptions() {
+        MapLayout.LootTable room5Loot = mapLayout().lootTable("room5_small_crates");
         addCampaignActionOption("r5.enter.warehouse", "IR PARA A PORTA DA ESQUERDA",
                 this::enterRoom5Warehouse);
         if (!room5ComputerCollected && !room5ComputerBroken) {
@@ -4257,13 +4468,17 @@ public final class RpgScreen extends JPanel {
             addCampaignActionOption("r5.computer.broken", "COMPUTADOR // QUEBRADO", false,
                     "O computador caiu e foi completamente destruído.", () -> { });
         }
-        if (!room5SmallCratesSearched) {
+        if (room5Loot.maxUses == 0 || room5SmallCrateSearches < room5Loot.maxUses) {
+            int cost = campaignLootEnergyCost(room5Loot, room5SmallCrateSearches, false);
             addCampaignEnergyActionOption("r5.crates.search",
-                    "VASCULHAR AS CAIXAS PEQUENAS  [5 ENERGIA]", 5, this::searchRoom5SmallCrates);
+                    "VASCULHAR AS CAIXAS PEQUENAS  [" + cost + " ENERGIA]  ("
+                            + room5SmallCrateSearches + "/"
+                            + (room5Loot.maxUses == 0 ? "ilimitado" : room5Loot.maxUses) + ")",
+                    cost, this::searchRoom5SmallCrates);
         } else {
             addCampaignActionOption("r5.crates.searched",
                     "CAIXAS PEQUENAS // JÁ VASCULHADAS", false,
-                    "Essas caixas só podiam ser vasculhadas uma vez e não podem ser desmontadas.", () -> { });
+                    "Essas caixas já atingiram o limite de buscas configurado.", () -> { });
         }
         addCampaignActionOption("r5.door.closed",
                 "PORTA AO FINAL DO CORREDOR // FECHADA", false,
@@ -4273,25 +4488,35 @@ public final class RpgScreen extends JPanel {
     }
 
     private void rebuildWarehouseOptions() {
+        MapLayout.LootTable warehouseLoot = mapLayout().lootTable("warehouse_crates");
         if (room5BackupComputerFound && hasItem("Computador")) {
             addCampaignEnergyActionOption("r6.computer.retrieve",
                     "LEVAR COMPUTADOR RESERVA PARA A BASE  [8 ENERGIA]",
                     8, this::retrieveBackupComputer);
         }
-        if (room5WarehouseCrateSearches < 5) {
+        if (warehouseLoot.maxUses == 0 || room5WarehouseCrateSearches < warehouseLoot.maxUses) {
+            String maxLabel = warehouseLoot.maxUses == 0
+                    ? "ilimitado" : String.valueOf(warehouseLoot.maxUses);
+            int cost = campaignLootEnergyCost(
+                    warehouseLoot, room5WarehouseCrateSearches, false);
             addCampaignEnergyActionOption("r6.crates.loot",
-                    "LOOTEAR AS CAIXAS DO ARMAZÉM  [11 ENERGIA]  ("
-                    + room5WarehouseCrateSearches + "/5)", 11, this::searchRoom5WarehouseBoxes);
+                    "LOOTEAR AS CAIXAS DO ARMAZÉM  [" + cost
+                    + " ENERGIA]  (" + room5WarehouseCrateSearches + "/" + maxLabel + ")",
+                    cost, this::searchRoom5WarehouseBoxes);
         } else {
             addCampaignActionOption("r6.crates.complete",
-                    "CAIXAS DO ARMAZÉM // 5/5 VASCULHADAS", false,
+                    "CAIXAS DO ARMAZÉM // " + warehouseLoot.maxUses + "/"
+                            + warehouseLoot.maxUses + " VASCULHADAS", false,
                     "Você já vasculhou todas as caixas do armazém.", () -> { });
         }
-        if (room5WarehouseCrateSearches >= 5 && room5WarehouseBoxDisassemblies < 5) {
+        if (warehouseLoot.maxUses > 0
+                && room5WarehouseCrateSearches >= warehouseLoot.maxUses
+                && room5WarehouseBoxDisassemblies < 5) {
             addCampaignEnergyActionOption("r6.crates.disassemble",
                     "DESMONTAR CAIXAS PARA PEGAR PAPELÃO  [3 ENERGIA]  ("
                     + room5WarehouseBoxDisassemblies + "/5)", 3, this::disassembleRoom5WarehouseBoxes);
-        } else if (room5WarehouseCrateSearches >= 5) {
+        } else if (warehouseLoot.maxUses > 0
+                && room5WarehouseCrateSearches >= warehouseLoot.maxUses) {
             addCampaignActionOption("r6.crates.cardboard_complete",
                     "PAPELÃO DO ARMAZÉM // 5/5", false,
                     "Você já retirou todo o papelão aproveitável dessas caixas.", () -> { });
@@ -4360,23 +4585,32 @@ public final class RpgScreen extends JPanel {
     }
 
     private void forceOpenFourthRoomBox() {
-        if (currentRoom != 4 || !fourthRoomBoxesInspected || fourthRoomLootCollected >= 2) return;
-        if (!spendEnergy(9, "tentar arrombar uma caixa de ferro")) return;
+        MapLayout.LootTable table = mapLayout().lootTable("room4_iron_boxes");
+        if (currentRoom != 4 || !fourthRoomBoxesInspected
+                || (table.maxUses > 0 && fourthRoomLootCollected >= table.maxUses)) return;
+        int energyCost = campaignLootEnergyCost(table, fourthRoomBoxAttempts, false);
+        if (!spendEnergy(energyCost, "tentar arrombar uma caixa de ferro")) return;
         fourthRoomBoxAttempts++;
         int die = rollDie(20);
         int strength = getStatModifier("Força");
         int athletics = getSkillValue("Atletismo");
         int total = die + strength + athletics;
+        int baseDifficulty = table.testDifficulty > 0 ? table.testDifficulty : 18;
+        if (fourthRoomBoxAttempts == 1) {
+            fourthRoomForceDifficulty = baseDifficulty;
+        } else {
+            fourthRoomForceDifficulty = Math.min(fourthRoomForceDifficulty, baseDifficulty);
+        }
         int difficulty = fourthRoomForceDifficulty;
         addEvent("CAIXA DE FERRO // Força: 1d20 (" + die + ") + Força ("
                 + formatSigned(strength) + ") + Atletismo (" + athletics + ") = " + total
                 + ". Necessário: maior que " + difficulty + ".");
         if (total > difficulty) {
             String loot = rewardFourthRoomIronBox("Você consegue quebrar a caixa, dentro dela você encontra:");
-            fourthRoomForceDifficulty = 18;
+            fourthRoomForceDifficulty = baseDifficulty;
             setStory("SALA 04 // CAIXA ABERTA", loot);
         } else {
-            fourthRoomForceDifficulty = Math.max(2, fourthRoomForceDifficulty - 2);
+            fourthRoomForceDifficulty = Math.max(1, fourthRoomForceDifficulty - 2);
             int damage = rollDieWithoutCondenado(3, "dano físico recebido ao tentar arrombar a caixa");
             receivePhysicalDamage(damage);
             if (gameOver) return;
@@ -4392,21 +4626,25 @@ public final class RpgScreen extends JPanel {
     }
 
     private void lockpickFourthRoomBox() {
+        MapLayout.LootTable table = mapLayout().lootTable("room4_iron_boxes");
         if (currentRoom != 4 || !fourthRoomBoxesInspected || !hasItem("Lockpick improvisado")
-                || fourthRoomLootCollected >= 2) return;
-        if (!spendEnergy(2, "usar um lockpick em uma caixa de ferro")) return;
+                || (table.maxUses > 0 && fourthRoomLootCollected >= table.maxUses)) return;
+        int energyCost = campaignLootEnergyCost(table, fourthRoomBoxAttempts, true);
+        if (!spendEnergy(energyCost, "usar um lockpick em uma caixa de ferro")) return;
         fourthRoomBoxAttempts++;
         removeItem("Lockpick improvisado", 1);
         int die = rollDie(20);
         int dexterity = getStatModifier("Destreza");
         int total = die + dexterity;
+        int difficulty = table.alternateTestDifficulty > 0
+                ? table.alternateTestDifficulty : 12;
         addEvent("CAIXA DE FERRO // Lockpick: 1d20 (" + die + ") + Destreza ("
-                + formatSigned(dexterity) + ") = " + total + ". Necessário: 12.");
-        if (total >= 12) {
+                + formatSigned(dexterity) + ") = " + total + ". Necessário: " + difficulty + ".");
+        if (total >= difficulty) {
             String loot = rewardFourthRoomIronBox("Você consegue abrir o cadeado. Dentro da caixa você encontra:");
-            fourthRoomForceDifficulty = 18;
+            fourthRoomForceDifficulty = table.testDifficulty > 0 ? table.testDifficulty : 18;
             setStory("SALA 04 // CADEADO ABERTO", loot);
-        } else if (total >= 10) {
+        } else if (total >= Math.max(1, difficulty - 2)) {
             String result = "Você acaba quebrando o lockpick dentro da caixa... que merda";
             setStory("SALA 04 // LOCKPICK QUEBRADO", result);
             addEvent("CAIXA DE FERRO // O lockpick quebrou dentro do cadeado.");
@@ -4423,48 +4661,37 @@ public final class RpgScreen extends JPanel {
     }
 
     private String rewardFourthRoomIronBox(String intro) {
-        fourthRoomLootCollected = Math.min(2, fourthRoomLootCollected + 1);
+        MapLayout.LootTable table = mapLayout().lootTable("room4_iron_boxes");
+        fourthRoomLootCollected++;
         int die = rollDie(20);
         int luck = getStatModifier("Sorte");
         int perception = getSkillValue("Percepção");
         int total = die + luck + perception;
-        int lootDraws = total <= 5 ? 1 : total <= 9 ? 2 : total <= 13 ? 3 : total <= 17 ? 4 : 5;
-
-        // Itens duplicados na lista representam maior chance de aparecer.
-        List<String> improvedLoot = List.of(
-                "Laranjas", "Papéis", "Papelão", "Pedaços de tecido",
-                "Saco de algodão 500g", "Saco de algodão 500g", "Pano limpo", "Pano limpo",
-                "Grampos de metal", "Grampos de metal", "Garrafa de álcool 200g",
-                "Livro de medicina", "Livro de medicina", "Desinfetante", "Placa de ferro");
+        int lootDraws = Math.min(table.maxItems,
+                total <= 5 ? 1 : total <= 9 ? 2 : total <= 13 ? 3 : total <= 17 ? 4 : 5);
+        List<MapLayout.LootEntry> foundEntries =
+                drawWeightedLoot(table, table.entries, lootDraws);
 
         StringBuilder result = new StringBuilder(intro)
                 .append("\n\nTeste de loot: **1d20 (").append(die).append(") + Sorte (")
                 .append(formatSigned(luck)).append(") + Percepção (").append(perception)
                 .append(") = ").append(total).append("**. Você encontrou ")
-                .append(lootDraws).append(" item(ns):\n\n");
+                .append(foundEntries.size()).append(" item(ns):\n\n");
         List<String> foundItems = new ArrayList<>();
-        for (int index = 0; index < lootDraws; index++) {
-            String item = improvedLoot.get(RANDOM.nextInt(improvedLoot.size()));
-            int amount;
-            switch (item) {
-                case "Laranjas": amount = randomBetween(2, 6); break;
-                case "Papéis": amount = randomBetween(1, 8); break;
-                case "Papelão": amount = randomBetween(3, 8); break;
-                case "Grampos de metal": amount = randomBetween(3, 6); break;
-                case "Pedaços de tecido": amount = randomBetween(3, 6); break;
-                case "Garrafa de álcool 200g": amount = randomBetween(200, 300); break;
-                default: amount = 1; break;
-            }
-            addItem(item, amount);
-            String display = "Garrafa de álcool 200g".equals(item)
-                    ? "Álcool: " + amount + "ml" : item + (amount > 1 ? " x" + amount : "");
+        for (MapLayout.LootEntry entry : foundEntries) {
+            int amount = randomBetween(entry.minAmount, entry.maxAmount);
+            addItem(entry.itemName, amount);
+            String display = formatLootItem(entry.itemName, amount);
             foundItems.add(display);
             result.append("- **").append(display).append("**\n");
         }
-        result.append("\nVocê já abriu **").append(fourthRoomLootCollected).append("/2** caixas de ferro.");
-        addEvent("LOOT // Caixa de ferro " + fourthRoomLootCollected + "/2. Teste: 1d20 (" + die
+        result.append("\nVocê já abriu **").append(fourthRoomLootCollected).append("/")
+                .append(table.maxUses == 0 ? "ilimitado" : table.maxUses)
+                .append("** caixas de ferro.");
+        addEvent("LOOT // Caixa de ferro " + fourthRoomLootCollected + "/"
+                + (table.maxUses == 0 ? "ilimitado" : table.maxUses) + ". Teste: 1d20 (" + die
                 + ") + Sorte (" + formatSigned(luck) + ") + Percepção (" + perception + ") = "
-                + total + ". Quantidade de itens: " + lootDraws + ". Encontrados: "
+                + total + ". Quantidade de itens: " + foundEntries.size() + ". Encontrados: "
                 + String.join(", ", foundItems) + ".");
         return result.toString();
     }
@@ -4493,6 +4720,12 @@ public final class RpgScreen extends JPanel {
         int acrobatics = getSkillValue("Acrobacia");
         int stealth = getSkillValue("Furtividade");
         int total = die + dexterity + acrobatics + stealth;
+        MapLayout.LootTable movementTable = mapLayout().lootTable(
+                currentRoom == 6 ? "warehouse_crates" : "room5_small_crates");
+        int dangerThreshold = movementTable.testDifficulty > 0
+                ? movementTable.testDifficulty : 8;
+        int safeThreshold = movementTable.alternateTestDifficulty > 0
+                ? Math.max(dangerThreshold, movementTable.alternateTestDifficulty) : 15;
         lastRollSummary = "Movimento na sala 05: 1d20 (" + die + ") + Destreza ("
                 + formatSigned(dexterity) + ") + Acrobacia (" + acrobatics
                 + ") + Furtividade (" + stealth + ") = " + total;
@@ -4501,7 +4734,7 @@ public final class RpgScreen extends JPanel {
                 + acrobatics + ") + Furtividade (" + stealth + ") = **" + total + "**.");
         updateSituationDisplay();
 
-        if (total <= 8) {
+        if (total <= dangerThreshold) {
             int energyLost = rollDieWithoutCondenado(8, "quantidade de energia perdida ao se soltar do látex");
             currentEnergy = Math.max(0, currentEnergy - energyLost);
             updateStatusDisplay();
@@ -4510,7 +4743,7 @@ public final class RpgScreen extends JPanel {
             if (gameOver) return null;
             String result = "Enquanto você caminha pela sala, você acaba pisando em uma das poças, e ela rapidamente começa a subir pela sua perna, você começa a chutar para baixo a gosma e retirar a perna, e depois de muito esforço você consegue, mas sua infecção aumentou em 15% e você perdeu "
                     + energyLost + " de energia.\n\nTeste de movimento: **" + total
-                    + "** (resultado abaixo de 9).";
+                    + "** (resultado menor ou igual a " + dangerThreshold + ").";
             if (currentEnergy <= 0) {
                 triggerEnergyGameOver();
                 return null;
@@ -4521,14 +4754,15 @@ public final class RpgScreen extends JPanel {
             return null;
         }
 
-        if (total <= 15) {
+        if (total <= safeThreshold) {
             applyInfectionGain(5, "SALA 05 // Um respingo de látex atingiu você durante o deslocamento.");
             if (gameOver) return null;
             return "Enquanto você passa pela sala, você pisa em uma das poças, mas rapidamente tira o pé, só que infelizmente um pouco do latex respinga em você, aumentando sua infecção em 5%.\n\nTeste de movimento: **"
-                    + total + "** (resultado entre 9 e 15).";
+                    + total + "** (resultado entre " + (dangerThreshold + 1)
+                    + " e " + safeThreshold + ").";
         }
         return "Você consegue passar pela sala com facilidade, sem pisar em nenhuma das poças.\n\nTeste de movimento: **"
-                + total + "** (resultado acima de 15).";
+                + total + "** (resultado acima de " + safeThreshold + ").";
     }
 
     private void enterRoom5Warehouse() {
@@ -4634,75 +4868,71 @@ public final class RpgScreen extends JPanel {
     }
 
     private void searchRoom5SmallCrates() {
-        if (currentRoom != 5 || room5SmallCratesSearched) return;
-        if (!spendEnergy(5, "vasculhar as caixas pequenas do corredor")) return;
+        MapLayout.LootTable table = mapLayout().lootTable("room5_small_crates");
+        if (currentRoom != 5 || (table.maxUses > 0
+                && room5SmallCrateSearches >= table.maxUses)) return;
+        int energyCost = campaignLootEnergyCost(table, room5SmallCrateSearches, false);
+        if (!spendEnergy(energyCost, "vasculhar as caixas pequenas do corredor")) return;
         String movement = room5MovementTest("se aproximar das caixas pequenas do corredor");
         if (movement == null || gameOver) return;
         room5SmallCratesSearched = true;
-        String loot = generateRoom5Loot(3, false, "Você começa a vasculhar as pequenas caixas do corredor.");
+        room5SmallCrateSearches++;
+        String loot = generateRoom5Loot(table.maxItems, false,
+                "Você começa a vasculhar as pequenas caixas do corredor.");
         setStory("SALA 05 // CAIXAS PEQUENAS", movement + "\n\n" + loot
-                + "\n\nVocê já vasculhou essas caixas; não há como desmontá-las nem procurar nelas novamente.");
-        addEvent("SALA 05 // As pequenas caixas do corredor foram vasculhadas uma única vez. Energia gasta: 5.");
+                + "\n\nBusca " + room5SmallCrateSearches + "/"
+                + (table.maxUses == 0 ? "ilimitado" : table.maxUses) + ".");
+        addEvent("SALA 05 // Busca das caixas pequenas "
+                + room5SmallCrateSearches + "/"
+                + (table.maxUses == 0 ? "ilimitado" : table.maxUses)
+                + " concluída. Energia gasta: " + energyCost + ".");
         rebuildRoomOptions();
     }
 
     private void searchRoom5WarehouseBoxes() {
-        if (currentRoom != 6 || room5WarehouseCrateSearches >= 5) return;
-        if (!spendEnergy(11, "vasculhar as caixas do armazém")) return;
+        MapLayout.LootTable table = mapLayout().lootTable("warehouse_crates");
+        if (currentRoom != 6 || (table.maxUses > 0
+                && room5WarehouseCrateSearches >= table.maxUses)) return;
+        int energyCost = campaignLootEnergyCost(
+                table, room5WarehouseCrateSearches, false);
+        if (!spendEnergy(energyCost, "vasculhar as caixas do armazém")) return;
         String movement = room5MovementTest("caminhar entre as caixas do armazém");
         if (movement == null || gameOver) return;
         room5WarehouseCrateSearches++;
-        String loot = generateRoom5Loot(6, true, "Você decide procurar algo útil entre as caixas do armazém.");
-        String remaining = room5WarehouseCrateSearches < 5
-                ? "\n\nAinda pode vasculhar as caixas mais " + (5 - room5WarehouseCrateSearches) + " vez(es)."
-                : "\n\nVocê terminou as cinco buscas. Agora pode desmontar as caixas para retirar o papelão, até cinco vezes.";
+        String loot = generateRoom5Loot(table.maxItems, true,
+                "Você decide procurar algo útil entre as caixas do armazém.");
+        String remaining = table.maxUses == 0 || room5WarehouseCrateSearches < table.maxUses
+                ? "\n\nAinda pode vasculhar as caixas mais "
+                        + (table.maxUses == 0 ? "vezes ilimitadas."
+                                : (table.maxUses - room5WarehouseCrateSearches) + " vez(es).")
+                : "\n\nVocê terminou as buscas configuradas. Agora pode desmontar as caixas para retirar o papelão, até cinco vezes.";
         setStory("SALA 05 // LOOT DO ARMAZÉM", movement + "\n\n" + loot + remaining);
-        addEvent("ARMAZÉM // Busca " + room5WarehouseCrateSearches + "/5 concluída. Energia gasta: 11.");
+        addEvent("ARMAZÉM // Busca " + room5WarehouseCrateSearches + "/"
+                + (table.maxUses == 0 ? "ilimitado" : table.maxUses)
+                + " concluída. Energia gasta: " + energyCost + ".");
         rebuildRoomOptions();
     }
 
     private String generateRoom5Loot(int maximumItems, boolean warehouse, String intro) {
+        MapLayout.LootTable table = mapLayout().lootTable(
+                warehouse ? "warehouse_crates" : "room5_small_crates");
         int die = rollDie(20);
         int luck = getStatModifier("Sorte");
         int perception = getSkillValue("Percepção");
         int total = die + luck + perception;
-        int desiredTypes = total <= 5 ? 1 : total <= 10 ? 2
-                : total <= 13 ? 3 : total <= 15 ? 4 : total <= 17 ? 5 : 6;
-        desiredTypes = Math.min(maximumItems, desiredTypes);
+        int desiredTypes = Math.min(Math.min(maximumItems, table.maxItems),
+                total <= 5 ? 1 : total <= 10 ? 2
+                : total <= 13 ? 3 : total <= 15 ? 4 : total <= 17 ? 5 : 6);
         boolean backupComputerAppears = warehouse && room5ComputerBroken
                 && !room5BackupComputerFound && !room5BackupComputerAttempted
                 && !hasItem("Computador")
                 && rollPercentage(5, "chance muito rara de encontrar um computador reserva no armazém");
         int regularDesiredTypes = Math.max(0, desiredTypes - (backupComputerAppears ? 1 : 0));
-        List<String> available = new ArrayList<>(List.of(
-                "Laranjas", "Papéis", "Papelão", "Pedaços de tecido"));
-        // No armazém, a placa de ferro faz parte do loot comum; nas demais áreas da Sala 05,
-        // ela continua pertencendo à tabela de itens raros.
-        if (warehouse) {
-            available.add("Placa de ferro");
-        }
-        if (total >= 12 && rollPercentage(45, "chance de encontrar itens raros nas caixas da sala 05")) {
-            available.addAll(List.of("Saco de algodão 500g",
-                    "Pano limpo", "Grampos de metal", "Garrafa de álcool 200g", "Livro de medicina"));
-            if (!warehouse) {
-                available.add("Placa de ferro");
-            }
-            if (warehouse) {
-                available.add("Latinha de comida lacrada");
-                available.add("Peso de academia");
-            }
-        }
-        if (total >= 18 && rollPercentage(12, "chance de encontrar desinfetante nas caixas da sala 05")) {
-            available.add("Desinfetante");
-        }
-        java.util.Collections.shuffle(available, RANDOM);
-        List<String> found = new ArrayList<>();
-        for (String item : available) {
-            if (found.size() >= regularDesiredTypes) break;
-            found.add(item);
-        }
+        List<MapLayout.LootEntry> found = chooseLootItems(table, total, regularDesiredTypes,
+                Collections.emptySet(), warehouse ? "caixas do armazém" : "caixas da sala 05");
         if (backupComputerAppears) {
-            found.add("Computador");
+            found.add(new MapLayout.LootEntry("Computador", MapLayout.LootRarity.COMMON,
+                    1, 1, 1));
             room5BackupComputerFound = true;
         }
         StringBuilder result = new StringBuilder(intro)
@@ -4713,24 +4943,10 @@ public final class RpgScreen extends JPanel {
         if (found.isEmpty()) {
             result.append("Você revira as caixas, mas não encontra nenhum item útil.");
         } else {
-            for (String item : found) {
-                int amount;
-                switch (item) {
-                    case "Laranjas": amount = randomBetween(1, 5); break;
-                    case "Papéis": amount = randomBetween(1, 8); break;
-                    case "Papelão": amount = randomBetween(2, 6); break;
-                    case "Pedaços de tecido": amount = randomBetween(2, 5); break;
-                    case "Pano limpo": amount = randomBetween(1, 2); break;
-                    case "Grampos de metal": amount = randomBetween(2, 5); break;
-                    case "Desinfetante": amount = randomBetween(1, 2); break;
-                    case "Garrafa de álcool 200g": amount = randomBetween(200, 300); break;
-                    case "Latinha de comida lacrada": amount = randomBetween(1, 2); break;
-                    case "Computador": amount = 1; break;
-                    default: amount = 1; break;
-                }
-                addItem(item, amount);
-                String display = "Garrafa de álcool 200g".equals(item)
-                        ? "Álcool: " + amount + "ml" : item + (amount > 1 ? " x" + amount : "");
+            for (MapLayout.LootEntry entry : found) {
+                int amount = randomBetween(entry.minAmount, entry.maxAmount);
+                addItem(entry.itemName, amount);
+                String display = formatLootItem(entry.itemName, amount);
                 result.append("- **").append(display).append("**\n");
             }
             result.append("\nVocê guarda tudo o que encontrou.");
@@ -4739,7 +4955,9 @@ public final class RpgScreen extends JPanel {
     }
 
     private void disassembleRoom5WarehouseBoxes() {
-        if (currentRoom != 6 || room5WarehouseCrateSearches < 5
+        MapLayout.LootTable table = mapLayout().lootTable("warehouse_crates");
+        if (currentRoom != 6 || table.maxUses == 0
+                || room5WarehouseCrateSearches < table.maxUses
                 || room5WarehouseBoxDisassemblies >= 5) return;
         if (!spendEnergy(3, "desmontar caixas do armazém")) return;
         String movement = room5MovementTest("se movimentar para desmontar caixas do armazém");
@@ -4862,31 +5080,22 @@ public final class RpgScreen extends JPanel {
     }
 
     private void searchThirdRoomCrates() {
-        if (currentRoom != 3 || thirdRoomCratesSearched) return;
-        if (!spendEnergy(4, "procurar nas caixas da sala 03")) return;
+        MapLayout.LootTable table = mapLayout().lootTable("room3_crates");
+        if (currentRoom != 3 || (table.maxUses > 0
+                && thirdRoomCrateSearches >= table.maxUses)) return;
+        int energyCost = campaignLootEnergyCost(table, thirdRoomCrateSearches, false);
+        if (!spendEnergy(energyCost, "procurar nas caixas da sala 03")) return;
         thirdRoomCratesSearched = true;
+        thirdRoomCrateSearches++;
         leftDoorCodeFound = true;
         int die = rollDie(20);
         int luck = getStatModifier("Sorte");
         int perception = getSkillValue("Percepção");
         int total = die + luck + perception;
-        int desiredTypes = Math.min(3, total <= 5 ? 1 : total <= 10 ? 2 : 3);
-        List<String> available = new ArrayList<>(List.of(
-                "Laranjas", "Papéis", "Papelão", "Pedaços de tecido"));
-        if (total >= 12 && rollPercentage(45, "chance de encontrar itens raros nas caixas da sala 03")) {
-            available.addAll(List.of("Saco de algodão 500g",
-                    "Pano limpo", "Grampos de metal", "Garrafa de álcool 200g", "Livro de medicina",
-                    "Placa de ferro"));
-        }
-        if (total >= 18 && rollPercentage(12, "chance de encontrar desinfetante muito raro nas caixas da sala 03")) {
-            available.add("Desinfetante");
-        }
-        java.util.Collections.shuffle(available, RANDOM);
-        List<String> found = new ArrayList<>();
-        for (String item : available) {
-            if (found.size() >= desiredTypes) break;
-            found.add(item);
-        }
+        int desiredTypes = Math.min(table.maxItems, total <= 5 ? 1 : total <= 10 ? 2 : 3);
+        List<MapLayout.LootEntry> found =
+                chooseLootItems(table, total, desiredTypes, Collections.emptySet(),
+                        "caixas da sala 03");
         StringBuilder result = new StringBuilder("Você se aproxima das caixas atrás da árvore e começa a procurar algo útil.\n\n")
                 .append("Teste de loot: **1d20 (").append(die).append(") + Sorte (")
                 .append(formatSigned(luck)).append(") + Percepção (").append(perception)
@@ -4894,43 +5103,42 @@ public final class RpgScreen extends JPanel {
         if (found.isEmpty()) {
             result.append("Você procura por um tempo, mas não encontra nada que pareça útil.");
         } else {
-            for (String item : found) {
-                int amount;
-                switch (item) {
-                    case "Laranjas": amount = randomBetween(1, 5); break;
-                    case "Papéis": amount = randomBetween(1, 8); break;
-                    case "Papelão": amount = randomBetween(2, 6); break;
-                    case "Pedaços de tecido": amount = randomBetween(2, 5); break;
-                    case "Pano limpo": amount = randomBetween(1, 2); break;
-                    case "Grampos de metal": amount = randomBetween(2, 5); break;
-                    case "Desinfetante": amount = randomBetween(1, 2); break;
-                    case "Garrafa de álcool 200g": amount = randomBetween(200, 300); break;
-                    default: amount = 1; break;
-                }
-                addItem(item, amount);
+            for (MapLayout.LootEntry entry : found) {
+                int amount = randomBetween(entry.minAmount, entry.maxAmount);
+                addItem(entry.itemName, amount);
                 result.append("- **");
-                if ("Garrafa de álcool 200g".equals(item)) {
+                if ("Garrafa de álcool 200g".equals(entry.itemName)) {
                     result.append("Álcool: ").append(amount).append("ml");
                 } else {
-                    result.append(item).append(" x").append(amount);
+                    result.append(entry.itemName).append(" x").append(amount);
                 }
                 result.append("**\n");
             }
             result.append("\nVocê guarda tudo que conseguiu encontrar. Não há mais nada nas caixas que valha a pena procurar.");
         }
-        result.append("\n\nVocê só conseguirá fazer essa busca uma vez.");
+        if (table.maxUses > 0 && thirdRoomCrateSearches >= table.maxUses) {
+            result.append("\n\nVocê atingiu o limite de buscas configurado para estas caixas.");
+        } else {
+            result.append("\n\nVocê ainda pode fazer ")
+                    .append(table.maxUses == 0 ? "outras buscas."
+                            : (table.maxUses - thirdRoomCrateSearches) + " busca(s).");
+        }
         result.append("\n\nAo terminar de vasculhar as caixas, você percebe um código escrito na parede: **0189**. Talvez ele abra a porta trancada à esquerda da sala circular.");
         setStory("SALA 03 // CAIXAS E CÓDIGO", result.toString());
         addEvent("EXPLORAÇÃO // Código 0189 encontrado na parede da sala 03. A porta esquerda da sala circular pode ser aberta.");
+        List<String> foundNames = new ArrayList<>();
+        for (MapLayout.LootEntry entry : found) foundNames.add(entry.itemName);
         addEvent("EXPLORAÇÃO // Caixas da sala 03 vasculhadas. Loot: "
-                + (found.isEmpty() ? "nenhum" : String.join(", ", found))
+                + (found.isEmpty() ? "nenhum" : String.join(", ", foundNames))
                 + ". Teste: 1d20 (" + die + ") + Sorte (" + formatSigned(luck)
                 + ") + Percepção (" + perception + ") = " + total + ".");
         rebuildRoomOptions();
     }
 
     private void disassembleThirdRoomCardboardBoxes() {
-        if (currentRoom != 3 || !thirdRoomCratesSearched || thirdRoomBoxDisassemblies >= 2) return;
+        MapLayout.LootTable table = mapLayout().lootTable("room3_crates");
+        if (currentRoom != 3 || !thirdRoomCratesSearched || table.maxUses == 0
+                || thirdRoomCrateSearches < table.maxUses || thirdRoomBoxDisassemblies >= 2) return;
         if (!spendEnergy(3, "desmontar as caixas de papelão da sala 03")) return;
         thirdRoomBoxDisassemblies++;
         int die = rollDie(3);
@@ -5431,10 +5639,12 @@ public final class RpgScreen extends JPanel {
     }
 
     private void searchSecondRoomCrates() {
-        if (secondRoomCrateSearches >= 2 || currentRoom != 2) {
+        MapLayout.LootTable table = mapLayout().lootTable("room2_crates");
+        if ((table.maxUses > 0 && secondRoomCrateSearches >= table.maxUses)
+                || currentRoom != 2) {
             return;
         }
-        int energyCost = secondRoomCrateSearches == 0 ? 4 : 10;
+        int energyCost = campaignLootEnergyCost(table, secondRoomCrateSearches, false);
         if (!spendEnergy(energyCost, "procurar utilitários nas caixas")) {
             return;
         }
@@ -5444,35 +5654,18 @@ public final class RpgScreen extends JPanel {
         int luck = getStatModifier("Sorte");
         int perception = getSkillValue("Percepção");
         int total = die + luck + perception;
-        int desiredTypes = total <= 5 ? 1 : total <= 10 ? 2 : total <= 15 ? 3 : 4;
-
-        List<String> available = new ArrayList<>(List.of(
-                "Laranjas", "Papéis", "Papelão", "Pedaços de tecido"));
-        // Itens raros aparecem somente em resultados de Sorte suficientemente altos.
-        if (total >= 12 && rollPercentage(45, "chance de encontrar itens raros")) {
-            available.addAll(List.of("Saco de algodão 500g",
-                    "Pano limpo", "Grampos de metal", "Garrafa de álcool 200g", "Livro de medicina",
-                    "Placa de ferro"));
-        }
-        if (total >= 18 && rollPercentage(12, "chance de encontrar desinfetante muito raro")) {
-            available.add("Desinfetante");
-        }
-        available.removeIf(crateItemTypesCollected::contains);
-        java.util.Collections.shuffle(available, RANDOM);
-
-        List<String> found = new ArrayList<>();
-        for (String item : available) {
-            if (found.size() >= desiredTypes) {
-                break;
-            }
-            found.add(item);
-        }
+        int desiredTypes = Math.min(table.maxItems,
+                total <= 5 ? 1 : total <= 10 ? 2 : total <= 15 ? 3 : 4);
+        List<MapLayout.LootEntry> found = chooseLootItems(table, total, desiredTypes,
+                crateItemTypesCollected, "caixas da sala 02");
 
         StringBuilder result = new StringBuilder();
         if (secondRoomCrateSearches == 1) {
-            result.append("Você começa a procurar entre as caixas, gastando 4 de energia. ");
+            result.append("Você começa a procurar entre as caixas, gastando ")
+                    .append(energyCost).append(" de energia. ");
         } else {
-            result.append("Você decide fazer uma última busca, gastando 10 de energia. ");
+            result.append("Você decide fazer outra busca, gastando ")
+                    .append(energyCost).append(" de energia. ");
         }
         result.append("\n\nTeste de loot: **1d20 (").append(die).append(") + Sorte (")
                 .append(formatSigned(luck)).append(") + Percepção (").append(perception)
@@ -5482,39 +5675,35 @@ public final class RpgScreen extends JPanel {
             result.append("Você revira as caixas, mas não encontra nenhum tipo de item novo. ")
                     .append("Parece que tudo que ainda poderia ser útil já foi recolhido.");
         } else {
-            for (String item : found) {
-                int amount;
-                switch (item) {
-                    case "Laranjas": amount = randomBetween(1, 5); break;
-                    case "Papéis": amount = randomBetween(1, 8); break;
-                    case "Papelão": amount = randomBetween(2, 6); break;
-                    case "Pedaços de tecido": amount = randomBetween(2, 5); break;
-                    case "Pano limpo": amount = randomBetween(1, 2); break;
-                    case "Grampos de metal": amount = randomBetween(2, 5); break;
-                    case "Desinfetante": amount = randomBetween(1, 2); break;
-                    case "Garrafa de álcool 200g": amount = randomBetween(200, 300); break;
-                    default: amount = 1; break;
-                }
-                crateItemTypesCollected.add(item);
-                addItem(item, amount);
-                if ("Garrafa de álcool 200g".equals(item)) {
+            for (MapLayout.LootEntry entry : found) {
+                int amount = randomBetween(entry.minAmount, entry.maxAmount);
+                crateItemTypesCollected.add(entry.itemName);
+                addItem(entry.itemName, amount);
+                if ("Garrafa de álcool 200g".equals(entry.itemName)) {
                     result.append("- **Álcool: ").append(amount).append("ml**\n");
                 } else {
-                    result.append("- **").append(item).append(" x").append(amount).append("**\n");
+                    result.append("- **").append(entry.itemName).append(" x")
+                            .append(amount).append("**\n");
                 }
             }
             result.append("\nVocê guarda o que conseguiu encontrar.");
         }
-        if (secondRoomCrateSearches == 1) {
-            result.append("\n\nAinda resta uma última busca, mas ela será mais cansativa.");
+        if (table.maxUses == 0 || secondRoomCrateSearches < table.maxUses) {
+            result.append("\n\nAinda pode procurar nas caixas mais ")
+                    .append(table.maxUses == 0 ? "vezes ilimitadas."
+                            : (table.maxUses - secondRoomCrateSearches) + " vez(es).");
         } else {
-            result.append("\n\nVocê não pretende revirar as caixas novamente. Agora pode desmontar as caixas de papelão até três vezes.");
+            result.append("\n\nVocê não pretende revirar as caixas novamente. Agora pode desmontá-las.");
         }
 
         setStory("CAIXAS // UTILITÁRIOS", result.toString());
-        addEvent("EXPLORAÇÃO // Busca " + secondRoomCrateSearches + "/2. Loot: 1d20 (" + die
+        List<String> foundNames = new ArrayList<>();
+        for (MapLayout.LootEntry entry : found) foundNames.add(entry.itemName);
+        addEvent("EXPLORAÇÃO // Busca " + secondRoomCrateSearches + "/"
+                + (table.maxUses == 0 ? "ilimitado" : table.maxUses) + ". Loot: 1d20 (" + die
                 + ") + Sorte (" + formatSigned(luck) + ") + Percepção (" + perception
-                + ") = " + total + ". Tipos encontrados: " + (found.isEmpty() ? "nenhum" : String.join(", ", found))
+                + ") = " + total + ". Tipos encontrados: "
+                + (found.isEmpty() ? "nenhum" : String.join(", ", foundNames))
                 + ". Energia gasta: **" + energyCost + "**.");
         rebuildRoomOptions();
     }
@@ -5539,7 +5728,10 @@ public final class RpgScreen extends JPanel {
     }
 
     private void disassembleCardboardBoxes() {
-        if (currentRoom != 2 || secondRoomCrateSearches < 2 || secondRoomBoxDisassemblies >= maximumBoxDisassemblies) return;
+        MapLayout.LootTable table = mapLayout().lootTable("room2_crates");
+        if (currentRoom != 2 || table.maxUses == 0
+                || secondRoomCrateSearches < table.maxUses
+                || secondRoomBoxDisassemblies >= maximumBoxDisassemblies) return;
         if (!spendEnergy(3, "desmontar as caixas de papelão")) return;
         secondRoomBoxDisassemblies++;
         int die = rollDie(3);
@@ -5752,7 +5944,9 @@ public final class RpgScreen extends JPanel {
         }
         if (!spendEnergy(5, "tampar a ventilação")) return;
         consumeCardboardMaterials(6);
-        if (secondRoomCrateSearches < 2 && secondRoomBoxDisassemblies == 0) {
+        MapLayout.LootTable room2Loot = mapLayout().lootTable("room2_crates");
+        if ((room2Loot.maxUses == 0 || secondRoomCrateSearches < room2Loot.maxUses)
+                && secondRoomBoxDisassemblies == 0) {
             maximumBoxDisassemblies = 2;
         }
         ventilationSealed = true;
@@ -9340,27 +9534,33 @@ public final class RpgScreen extends JPanel {
         private double[] roomSize(MapLayout.Room room) {
             return new double[]{room.width, room.height};
         }
+        private java.awt.Shape roomShape(MapLayout.Room room, int ox, int oy) {
+            double[] size = roomSize(room);
+            int x = sx(room.x - size[0] / 2, ox), y = sy(room.y - size[1] / 2, oy);
+            int width = Math.max(2, (int) Math.round(size[0] * cell()));
+            int height = Math.max(2, (int) Math.round(size[1] * cell()));
+            if (room.shape != MapLayout.Shape.OCTAGON) {
+                return new java.awt.geom.Rectangle2D.Double(x, y, width, height);
+            }
+            Path2D octagon = new Path2D.Double();
+            int cutX = Math.max(1, width / 5), cutY = Math.max(1, height / 5);
+            int[][] points = {{x + cutX, y}, {x + width - cutX, y},
+                {x + width, y + cutY}, {x + width, y + height - cutY},
+                {x + width - cutX, y + height}, {x + cutX, y + height},
+                {x, y + height - cutY}, {x, y + cutY}};
+            for (int index = 0; index < points.length; index++) {
+                if (index == 0) octagon.moveTo(points[index][0], points[index][1]);
+                else octagon.lineTo(points[index][0], points[index][1]);
+            }
+            octagon.closePath();
+            return octagon;
+        }
         private void drawRoom(Graphics2D g, int ox, int oy, MapLayout.Room room, boolean active) {
             double[] size = roomSize(room);
             int x = sx(room.x - size[0] / 2, ox), y = sy(room.y - size[1] / 2, oy);
             int w = Math.max(2, (int) Math.round(size[0] * cell()));
             int h = Math.max(2, (int) Math.round(size[1] * cell()));
-            java.awt.Shape shape;
-            if (room.shape == MapLayout.Shape.OCTAGON) {
-                Path2D octagon = new Path2D.Double();
-                int cutX = Math.max(1, w / 5), cutY = Math.max(1, h / 5);
-                int[][] points = {{x + cutX, y}, {x + w - cutX, y}, {x + w, y + cutY},
-                    {x + w, y + h - cutY}, {x + w - cutX, y + h},
-                    {x + cutX, y + h}, {x, y + h - cutY}, {x, y + cutY}};
-                for (int index = 0; index < points.length; index++) {
-                    if (index == 0) octagon.moveTo(points[index][0], points[index][1]);
-                    else octagon.lineTo(points[index][0], points[index][1]);
-                }
-                octagon.closePath();
-                shape = octagon;
-            } else {
-                shape = new java.awt.geom.Rectangle2D.Double(x, y, w, h);
-            }
+            java.awt.Shape shape = roomShape(room, ox, oy);
             paintMapShape(g, shape, active);
             drawRoomTitle(g, room, x, y, w, h);
         }
@@ -9479,10 +9679,19 @@ public final class RpgScreen extends JPanel {
             path.lineTo(sx(elbowX, ox), sy(elbowY, oy));
             path.lineTo(sx(endX, ox), sy(endY, oy));
             float strokeWidth = (float) Math.max(1.0, connection.corridorWidth * cell());
-            g.setStroke(new BasicStroke(strokeWidth, BasicStroke.CAP_BUTT,
-                    BasicStroke.JOIN_ROUND));
+            java.awt.geom.Area corridor = new java.awt.geom.Area(
+                    new BasicStroke(strokeWidth, BasicStroke.CAP_BUTT,
+                            BasicStroke.JOIN_ROUND).createStrokedShape(path));
+            java.awt.geom.Rectangle2D corridorBounds = corridor.getBounds2D();
+            for (MapLayout.Room room : layout.rooms) {
+                if (!isRoomVisible(room)) continue;
+                java.awt.Shape shape = roomShape(room, ox, oy);
+                if (corridorBounds.intersects(shape.getBounds2D())) {
+                    corridor.subtract(new java.awt.geom.Area(shape));
+                }
+            }
             g.setColor(new Color(45, 205, 105, 125));
-            g.draw(path);
+            g.fill(corridor);
         }
         /** Mesmo acabamento verde luminoso do mapa anterior. */
         private void paintMapShape(Graphics2D g, java.awt.Shape shape, boolean active) {
@@ -9508,11 +9717,11 @@ public final class RpgScreen extends JPanel {
             int ox = getWidth()/2 + panX, oy = getHeight()/2 + panY;
             drawGrid(g, ox, oy);
 
-            for (MapLayout.Room room : layout.rooms) {
-                if (isRoomVisible(room)) drawRoom(g, ox, oy, room, currentRoom == room.id);
-            }
             for (MapLayout.Connection connection : layout.connections) {
                 if (isConnectionVisible(connection)) drawConnection(g, ox, oy, connection);
+            }
+            for (MapLayout.Room room : layout.rooms) {
+                if (isRoomVisible(room)) drawRoom(g, ox, oy, room, currentRoom == room.id);
             }
 
             MapLayout.Room room5 = layout.room(5);

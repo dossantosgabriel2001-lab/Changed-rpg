@@ -15,10 +15,29 @@ public final class MapLayoutSmokeTest {
         readsVersionEightButtonDefaults();
         readsVersionNineChanceDefaults();
         campaignActionsHaveEditableDefaultStories();
-        roundTripsVersionTenMaps();
+        roundTripsCurrentMaps();
+        roundTripsLootTablesAndLootButtons();
+        gameMapRequiresTheAccessCardOnlyToEnterRoomSix();
         rejectsInvalidMapData();
         prefersTheGameSaveDirectory();
         System.out.println("MapLayout smoke tests passed.");
+    }
+
+    private static void gameMapRequiresTheAccessCardOnlyToEnterRoomSix() throws IOException {
+        MapLayout map = MapLayout.read(MapLayout.findGameMapFile());
+        MapLayout.RoomButton enterRoomSix = map.room(2).buttons.get(0);
+        check(enterRoomSix.action == MapLayout.ButtonAction.MOVE
+                && enterRoomSix.targetRoomId == 7
+                && enterRoomSix.requiredItemName.equals("Cartão de acesso nível 2")
+                && enterRoomSix.requiredItemQuantity == 1
+                && !enterRoomSix.failureText.isBlank()
+                && !enterRoomSix.text.isBlank(),
+                "entering room six requires one level-two access card and has both outcomes");
+        MapLayout.RoomButton returnToRoomTwo = map.room(7).buttons.get(0);
+        check(returnToRoomTwo.action == MapLayout.ButtonAction.MOVE
+                && returnToRoomTwo.targetRoomId == 2
+                && returnToRoomTwo.requiredItemName.isBlank(),
+                "returning from room six does not require the access card");
     }
 
     private static void readsLegacyVersionOneMaps() {
@@ -32,6 +51,9 @@ public final class MapLayoutSmokeTest {
         check(map.room(2).width == 12 && map.room(2).height == 10, "v1 legacy room size");
         check(map.connections.contains(new MapLayout.Connection(1, 2)), "v1 default connection");
         check(map.nextId == 3, "v1 nextId");
+        check(map.lootTable("room2_crates") != null
+                && map.lootTable("room2_crates").energyCost == 4,
+                "legacy maps receive default campaign loot tables");
         for (MapLayout.Room room : MapLayout.defaultMap().rooms) {
             check(isOnGrid(room.x - room.width / 2) && isOnGrid(room.x + room.width / 2)
                     && isOnGrid(room.y - room.height / 2) && isOnGrid(room.y + room.height / 2),
@@ -158,7 +180,7 @@ public final class MapLayoutSmokeTest {
         }
     }
 
-    private static void roundTripsVersionTenMaps() throws IOException {
+    private static void roundTripsCurrentMaps() throws IOException {
         MapLayout map = MapLayout.defaultMap();
         MapLayout.Room room = new MapLayout.Room(7, "Oficina \"B\"", "linha 1\nlinha 2",
                 38.5, 6, false, MapLayout.Shape.OCTAGON, 19.5, 8.5);
@@ -220,6 +242,7 @@ public final class MapLayoutSmokeTest {
             Files.deleteIfExists(file);
             Files.deleteIfExists(directory);
         }
+
         MapLayout.Room restoredRoom = restored.room(7);
         check(restoredRoom != null, "custom room retained");
         check(restoredRoom.title.equals(room.title), "quoted title retained");
@@ -278,6 +301,64 @@ public final class MapLayoutSmokeTest {
                 "campaign button label, visibility, and story override retained");
     }
 
+    private static void roundTripsLootTablesAndLootButtons() throws IOException {
+        MapLayout map = MapLayout.defaultMap();
+        MapLayout.LootTable custom = new MapLayout.LootTable("custom_loot_test", "Caixa de teste");
+        custom.energyCost = 6;
+        custom.repeatEnergyCost = 3;
+        custom.maxUses = 4;
+        custom.maxItems = 3;
+        custom.drawsPerUse = 2;
+        custom.allowDuplicates = true;
+        custom.testSkillName = "Acrobacia";
+        custom.testDifficulty = 14;
+        custom.rareMinScore = 16;
+        custom.rareChance = 61;
+        custom.entries.add(new MapLayout.LootEntry("Chave especial",
+                MapLayout.LootRarity.RARE, 3, 1, 2));
+        map.lootTables.put(custom.id, custom);
+
+        MapLayout.RoomButton lootButton = new MapLayout.RoomButton(1, "Abrir caixa");
+        lootButton.action = MapLayout.ButtonAction.LOOT;
+        lootButton.lootTableId = custom.id;
+        lootButton.energyCost = 2;
+        lootButton.failureText = "A caixa continua fechada.";
+        map.room(2).buttons.add(lootButton);
+        map.nextButtonId = 2;
+
+        Path directory = Files.createTempDirectory("changed-rpg-loot-test-");
+        Path file = directory.resolve(MapLayout.FILE_NAME);
+        MapLayout restored;
+        try {
+            map.write(file);
+            restored = MapLayout.read(file);
+        } finally {
+            Files.deleteIfExists(file);
+            Files.deleteIfExists(directory);
+        }
+
+        MapLayout.LootTable restoredTable = restored.lootTable(custom.id);
+        check(restoredTable != null && restoredTable.name.equals("Caixa de teste")
+                && restoredTable.energyCost == 6 && restoredTable.repeatEnergyCost == 3
+                && restoredTable.maxUses == 4 && restoredTable.maxItems == 3
+                && restoredTable.drawsPerUse == 2 && restoredTable.allowDuplicates
+                && restoredTable.testSkillName.equals("Acrobacia")
+                && restoredTable.testDifficulty == 14 && restoredTable.rareMinScore == 16
+                && restoredTable.rareChance == 61,
+                "custom loot table settings retained");
+        MapLayout.LootEntry restoredEntry = restoredTable.entries.get(0);
+        check(restoredEntry.itemName.equals("Chave especial")
+                && restoredEntry.rarity == MapLayout.LootRarity.RARE
+                && restoredEntry.weight == 3 && restoredEntry.minAmount == 1
+                && restoredEntry.maxAmount == 2, "loot item rarity, weight, and amount retained");
+        MapLayout.RoomButton restoredButton = restored.room(2).buttons.get(0);
+        check(restoredButton.action == MapLayout.ButtonAction.LOOT
+                && restoredButton.lootTableId.equals(custom.id)
+                && restoredButton.energyCost == 2
+                && restoredButton.failureText.equals("A caixa continua fechada."),
+                "loot button configuration retained");
+    }
+
     private static void rejectsInvalidMapData() {
         String invalid = "{\"format\":\"changed-rpg-map\",\"version\":2,\"nextId\":2,"
                 + "\"rooms\":[{\"id\":1,\"title\":\"Sala\",\"text\":\"\","
@@ -323,6 +404,13 @@ public final class MapLayoutSmokeTest {
         invalidButtonEffect.room(1).buttons.add(effectButton);
         invalidButtonEffect.nextButtonId = 2;
         expectInvalid(invalidButtonEffect::validate);
+        MapLayout invalidLootButton = MapLayout.defaultMap();
+        MapLayout.RoomButton lootButton = new MapLayout.RoomButton(1, "Caixa sem tabela");
+        lootButton.action = MapLayout.ButtonAction.LOOT;
+        lootButton.lootTableId = "missing_table";
+        invalidLootButton.room(1).buttons.add(lootButton);
+        invalidLootButton.nextButtonId = 2;
+        expectInvalid(invalidLootButton::validate);
         MapLayout invalidCampaignButton = MapLayout.defaultMap();
         invalidCampaignButton.room(1).campaignButtonOverrides.put("r2.documents.open",
                 new MapLayout.CampaignButtonOverride("Abrir documentos", true));
