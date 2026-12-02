@@ -1,0 +1,1362 @@
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Shared map data and JSON persistence for the game and its map editor. */
+public final class MapLayout {
+    public static final String FILE_NAME = "mapa-rpg.json";
+    private static final String FORMAT = "changed-rpg-map";
+    private static final int CURRENT_VERSION = 10;
+    private static final int MAX_ROOMS = 200;
+    private static final int MAX_TITLE_LENGTH = 80;
+    private static final int MAX_TEXT_LENGTH = 12000;
+    private static final int MAX_BUTTONS_PER_ROOM = 50;
+    public static final List<String> SKILLS = Collections.unmodifiableList(Arrays.asList(
+            "Atletismo", "Acrobacia", "Furtividade", "Religião", "Adestrar",
+            "Intuição", "Medicina", "Percepção", "Atuação", "Persuasão",
+            "Autocontrole", "Pontaria"));
+    public static final List<CampaignButtonDefinition> CAMPAIGN_BUTTONS =
+            Collections.unmodifiableList(Arrays.asList(
+                    campaign(1, "r1.goo.resist_first", "RESISTIR!  [3 ENERGIA]"),
+                    campaign(1, "r1.goo.resist_retry", "TENTAR NOVAMENTE  [5 ENERGIA]"),
+                    campaign(1, "r1.goo.touch", "TOCAR NA GOSMA"),
+                    campaign(1, "r1.goo.leave", "DEIXAR A GOSMA"),
+                    campaign(1, "r1.goo.confirm", "TOCAR MESMO ASSIM"),
+                    campaign(1, "r1.inspect.ducts", "VERIFICAR OS DUTOS"),
+                    campaign(1, "r1.inspect.documents", "VERIFICAR OS DOCUMENTOS"),
+                    campaign(1, "r1.inspect.capsule", "VERIFICAR A CÁPSULA"),
+                    campaign(1, "r1.inspect.camera", "VERIFICAR A MÁQUINA DE FOTOS"),
+                    campaign(1, "r1.inspect.goo", "VERIFICAR A GOSMA"),
+                    campaign(1, "r1.duct.continue", "CONTINUAR"),
+                    campaign(1, "r1.duct.check_again", "VERIFICAR OS DUTOS NOVAMENTE"),
+                    campaign(1, "r1.duct.fight", "LUTAR"),
+                    campaign(1, "r1.duct.third_check", "VERIFICAR O DUTO PELA TERCEIRA VEZ"),
+                    campaign(1, "r1.room.proceed", "PROSSEGUIR PARA A PRÓXIMA SALA"),
+                    campaign(1, "r1.base.read_medicine", "LER LIVRO DE MEDICINA"),
+                    campaign(1, "r1.base.train_weight", "TREINAR COM PESO"),
+                    campaign(1, "r1.base.collect_container", "PEGAR RECIPIENTE DE VIDRO"),
+                    campaign(1, "r1.base.remove_latex", "REMOVER LÁTEX DO CORPO"),
+                    campaign(1, "r1.base.clean_equipment", "LIMPAR ESCUDO / ARMADURA"),
+                    campaign(1, "r1.base.remove_wall_goo", "RETIRAR A GOSMA DA PAREDE"),
+                    campaign(1, "r1.base.clean_floor_goo", "RETIRAR VESTÍGIOS DE GOSMA DO CHÃO"),
+                    campaign(1, "r1.base.seal_vent", "TAMPAR A VENTILAÇÃO"),
+                    campaign(1, "r1.base.repair_computer", "CONCERTAR O COMPUTADOR"),
+                    campaign(1, "r1.base.connect_computer", "CONECTAR O COMPUTADOR"),
+                    campaign(1, "r1.base.open_computer", "MEXER NO COMPUTADOR"),
+                    campaign(1, "r1.base.upgrade_robot", "APRIMORAR O ROBÔ"),
+                    campaign(1, "r1.base.craft", "CRAFTAR ALGO"),
+                    campaign(1, "r1.base.think_idea", "PENSAR EM ALGUMA IDEIA"),
+                    campaign(1, "r1.base.sleep", "DORMIR"),
+                    campaign(2, "r2.documents.next", "PRÓXIMO DOCUMENTO"),
+                    campaign(2, "r2.documents.stop", "PARAR DE LER"),
+                    campaign(2, "r2.knight.warning.continue", "PROSSEGUIR E ABRIR A PORTA"),
+                    campaign(2, "r2.knight.warning.back", "VOLTAR"),
+                    campaign(2, "r2.knight.fight", "LUTAR"),
+                    campaign(2, "r2.knight.flee", "FUGIR"),
+                    campaign(2, "r2.knight.enter_right", "ENTRAR NA SALA À DIREITA"),
+                    campaign(2, "r2.knight.return_base", "VOLTAR À SUA BASE/PRIMEIRA SALA"),
+                    campaign(2, "r2.return.third_room", "IR À 3ª SALA / LARANJEIRA"),
+                    campaign(2, "r2.documents.open", "VER OS DOCUMENTOS"),
+                    campaign(2, "r2.scientist.take_knife", "PEGAR A FACA DA MESA"),
+                    campaign(2, "r2.crates.search", "PROCURAR UTILITÁRIOS NAS CAIXAS"),
+                    campaign(2, "r2.crates.search_again", "PROCURAR NAS CAIXAS NOVAMENTE"),
+                    campaign(2, "r2.crates.disassemble", "DESMONTAR AS CAIXAS DE PAPELÃO"),
+                    campaign(2, "r2.collect.containers", "PEGAR RECIPIENTES DE VIDRO"),
+                    campaign(2, "r2.door.investigate_left", "INVESTIGAR A PORTA DA ESQUERDA"),
+                    campaign(2, "r2.door.investigate_right", "INVESTIGAR A PORTA DA DIREITA"),
+                    campaign(2, "r2.door.open_right", "ABRIR A PORTA DA DIREITA"),
+                    campaign(2, "r2.door.open_left_code", "USAR CÓDIGO 0189 // ABRIR PORTA DA ESQUERDA"),
+                    campaign(2, "r2.door.enter_left", "ENTRAR NA SALA DA ESQUERDA"),
+                    campaign(2, "r2.return.first_room", "VOLTAR À SALA ANTERIOR"),
+                    campaign(3, "r3.orange.collect", "COLETAR 1 LARANJA DA ÁRVORE"),
+                    campaign(3, "r3.crates.search", "PROCURAR NAS CAIXAS"),
+                    campaign(3, "r3.crates.code_found", "CÓDIGO ENCONTRADO NA PAREDE // 0189"),
+                    campaign(3, "r3.crates.disassemble", "DESMONTAR AS CAIXAS DE PAPELÃO"),
+                    campaign(3, "r3.return.circular_room", "VOLTAR À SALA CIRCULAR"),
+                    campaign(4, "r4.collect.container", "PEGAR RECIPIENTE DE VIDRO"),
+                    campaign(4, "r4.boxes.inspect", "VER AS CAIXAS TRANCADAS"),
+                    campaign(4, "r4.boxes.force", "TENTAR QUEBRAR A CAIXA À FORÇA"),
+                    campaign(4, "r4.boxes.lockpick", "TENTAR ABRIR UMA CAIXA COM LOCKPICK"),
+                    campaign(4, "r4.boxes.progress", "CAIXAS ABERTAS"),
+                    campaign(4, "r4.boxes.complete", "CAIXAS DE FERRO // 2/2 ABERTAS"),
+                    campaign(4, "r4.enter.fifth_room", "IR ATÉ A 5ª SALA"),
+                    campaign(4, "r4.return.circular_room", "VOLTAR À SALA CIRCULAR"),
+                    campaign(5, "r5.enter.warehouse", "IR PARA A PORTA DA ESQUERDA"),
+                    campaign(5, "r5.computer.retrieve", "RETIRAR O COMPUTADOR"),
+                    campaign(5, "r5.computer.collected", "COMPUTADOR // JÁ LEVADO À BASE"),
+                    campaign(5, "r5.computer.broken", "COMPUTADOR // QUEBRADO"),
+                    campaign(5, "r5.crates.search", "VASCULHAR AS CAIXAS PEQUENAS"),
+                    campaign(5, "r5.crates.searched", "CAIXAS PEQUENAS // JÁ VASCULHADAS"),
+                    campaign(5, "r5.door.closed", "PORTA AO FINAL DO CORREDOR // FECHADA"),
+                    campaign(5, "r5.return.fourth_room", "VOLTAR À SALA 04"),
+                    campaign(6, "r6.computer.retrieve", "LEVAR COMPUTADOR RESERVA PARA A BASE"),
+                    campaign(6, "r6.crates.loot", "LOOTEAR AS CAIXAS DO ARMAZÉM"),
+                    campaign(6, "r6.crates.complete", "CAIXAS DO ARMAZÉM // 5/5 VASCULHADAS"),
+                    campaign(6, "r6.crates.disassemble", "DESMONTAR CAIXAS PARA PEGAR PAPELÃO"),
+                    campaign(6, "r6.crates.cardboard_complete", "PAPELÃO DO ARMAZÉM // 5/5"),
+                    campaign(6, "r6.return.fifth_room", "VOLTAR AO CORREDOR")
+            ));
+
+    private static CampaignButtonDefinition campaign(int roomId, String id, String label) {
+        return new CampaignButtonDefinition(roomId, id, label);
+    }
+
+    private static String defaultCampaignDescription(String id) {
+        switch (id) {
+            case "r1.goo.resist_first":
+                return "Você tenta balançar a mão para se livrar da gosma. O resultado depende do teste de Força.";
+            case "r1.goo.resist_retry":
+                return "Você tenta novamente arrancar a gosma do braço. O desfecho depende do teste de Força.";
+            case "r1.goo.touch":
+            case "r1.goo.confirm":
+                return "Ao tocar na gosma, ela gruda em sua mão e começa a se espalhar rapidamente pelo seu corpo!";
+            case "r1.goo.leave":
+                return "Você decide deixar a gosma em paz e se afasta dela. A sala volta a ficar como estava.";
+            case "r1.inspect.ducts":
+                return "Você se aproxima do duto e tenta ouvir o que há do outro lado. Você ouve algo se rastejando por lá. Por segurança, prefere se afastar.";
+            case "r1.inspect.documents":
+                return "Você lê algumas coisas sobre látex, criaturas gosmentas e um vírus mundial. Tudo isso é muito confuso, já que muitas páginas estão rasgadas ou danificadas. Mas uma coisa escrita com caneta vermelha chama sua atenção: **\"NÃO TOQUE NA GOSMA OU NELES DE JEITO NENHUM\"**.\n\nVocê acha aquilo meio assustador.";
+            case "r1.inspect.capsule":
+                return "Por sorte, seu corpo não tem nenhum arranhão. A cápsula parecia ter uma parte de vidro, mas, após verificar melhor, você percebe que é algo semelhante a plástico.";
+            case "r1.inspect.camera":
+                return "Você começa a mexer nela e, do completo nada, a máquina dispara um flash na sua cara. Você se sente meio desconfortável com isso. Talvez tenha alguém te assistindo?...";
+            case "r1.inspect.goo":
+                return "Você se aproxima da gosma. Ela começa a se mexer?...";
+            case "r1.duct.continue":
+                return "Você ouve algo se movendo dentro da ventilação, tem um som gosmento...";
+            case "r1.duct.check_again":
+                return "Você começa a observar e percebe uma gosma maior, totalmente branca, indo em sua direção. Você dá um salto para trás e a gosma segue entrando na sala.";
+            case "r1.duct.fight":
+                return "Uma gosma branca surge pelo duto e se prepara para atacar.";
+            case "r1.duct.third_check":
+                return "Após a luta, você verifica o duto pela terceira vez e encontra um botão. Você o aperta e ouve um clique na sala.";
+            case "r1.room.proceed":
+                return "Você passa pela porta e segue para a próxima sala, de formato circular, com caixas nos cantos e uma mesa com frascos, documentos e uma máscara rasgada.";
+            case "r1.base.read_medicine":
+                return "Você lê uma parte do livro e aprende procedimentos médicos úteis. Ao concluir as três partes, Medicina melhora permanentemente.";
+            case "r1.base.train_weight":
+                return "Você começa a levantar o peso repetidamente, sentindo seus músculos trabalharem. Depois de alguns minutos, termina o treino mais forte.";
+            case "r1.base.collect_container":
+                return "Você encontra um pequeno recipiente de vidro que pode servir para preparar alguma mistura.";
+            case "r1.base.remove_latex":
+                return "Você escolhe quanta energia gastar para remover parte da infecção acumulada no corpo.";
+            case "r1.base.clean_equipment":
+                return "Você limpa o látex acumulado no escudo e na armadura.";
+            case "r1.base.remove_wall_goo":
+                return "Você pega um material e começa a retirar a gosma da parede. O resultado do teste determina se ela cai no chão ou vai para o duto.";
+            case "r1.base.clean_floor_goo":
+                return "Você usa uma caixa para arrastar os vestígios da gosma até o duto. Após várias tentativas, consegue limpar o chão.";
+            case "r1.base.seal_vent":
+                return "Você coloca várias caixas de papelão sobre a entrada da ventilação. Espera não ter que abrir aquilo novamente...";
+            case "r1.base.repair_computer":
+                return "Você leva o computador destruído para a base e começa a consertá-lo. Depois de bastante tempo, ele volta a funcionar.";
+            case "r1.base.connect_computer":
+                return "Você conecta o computador à base e torce para que ele ligue. Por sorte, o computador inicia.";
+            case "r1.base.open_computer":
+                return "Você abre o computador da base para consultar os arquivos e treinamentos disponíveis.";
+            case "r1.base.upgrade_robot":
+                return "Você abre as opções para aprimorar o mini robô.";
+            case "r1.base.craft":
+                return "Você abre a bancada para consultar e criar receitas.";
+            case "r1.base.think_idea":
+                return "Você reflete sobre os materiais que encontrou e tenta imaginar uma forma de usá-los para criar algo.";
+            case "r1.base.sleep":
+                return "Você se prepara para descansar na base. O que acontece durante a noite depende das condições atuais.";
+            case "r2.documents.next":
+                return "Você continua a leitura do registro sobre a Pale e os acontecimentos no laboratório.";
+            case "r2.documents.stop":
+                return "Você encerra a leitura dos documentos.";
+            case "r2.knight.warning.continue":
+                return "Você decide abrir a porta apesar do pressentimento e encontra o Knight Latex no corredor.";
+            case "r2.knight.warning.back":
+                return "Você decide esperar antes de entrar no corredor.";
+            case "r2.knight.fight":
+                return "O Knight Latex bloqueia sua passagem e se prepara para atacar.";
+            case "r2.knight.flee":
+                return "Você corre em direção à primeira sala. O resultado depende do teste de Destreza.";
+            case "r2.knight.enter_right":
+                return "Olhando direito agora, você vê uma laranjeira com algumas laranjas e caixas logo atrás da árvore.";
+            case "r2.knight.return_base":
+            case "r2.return.first_room":
+                return "Você volta à sala anterior, que agora pode ser usada como uma pequena base.";
+            case "r2.return.third_room":
+                return "Você retorna à sala da laranjeira e às caixas que deixou para trás.";
+            case "r2.documents.open":
+                return "Dia 14/04/2014 — Um novo vírus foi descoberto. O nome desse vírus é Pale. Ele é fatal e altamente contagioso. Recomenda-se a todos não saírem de casa...";
+            case "r2.scientist.take_knife":
+                return "Você pega a faca posicionada na mesa. Ela pode ajudar em situações perigosas.";
+            case "r2.crates.search":
+            case "r2.crates.search_again":
+                return "Você começa a procurar entre as caixas por itens que ainda possam ser úteis.";
+            case "r2.crates.disassemble":
+                return "Você começa a arrancar pedaços das caixas, separando o papelão para utilizar mais tarde.";
+            case "r2.collect.containers":
+                return "Você encontra recipientes de vidro entre os materiais de experimento e os guarda.";
+            case "r2.door.investigate_left":
+                return "Você se aproxima da porta esquerda. Atrás dela há um pequeno corredor, mas a porta está trancada e não parece ceder.";
+            case "r2.door.investigate_right":
+                return "Você examina a porta direita. Ela dá acesso a um pequeno corredor e a fechadura parece funcionar normalmente.";
+            case "r2.door.open_right":
+                return "Você abre a porta direita e vê a sombra de uma criatura alta no corredor. Não parece uma boa ideia entrar despreparado.";
+            case "r2.door.open_left_code":
+                return "Você digita o código 0189. A porta se abre, revelando caixas de ferro e uma janela para a cidade destruída.";
+            case "r2.door.enter_left":
+                return "Você entra novamente na sala das caixas de ferro e da janela que dá para a cidade destruída.";
+            case "r3.orange.collect":
+                return "A árvore produz laranjas rapidamente, mas você pega apenas uma por dia para não acabar com todas de uma vez.";
+            case "r3.crates.search":
+                return "Você se aproxima das caixas atrás da árvore e começa a procurar algo útil.";
+            case "r3.crates.code_found":
+                return "O código 0189 está escrito na parede e pode abrir a porta trancada à esquerda da sala circular.";
+            case "r3.crates.disassemble":
+                return "Você começa a separar as caixas atrás da árvore, arrancando pedaços de papelão para guardar e usar mais tarde.";
+            case "r3.return.circular_room":
+                return "Você volta para a sala circular, levando consigo o que encontrou na sala da laranjeira.";
+            case "r4.collect.container":
+                return "Você encontra um recipiente de vidro intacto em uma prateleira perto da janela. Ele pode ser reutilizado para preparar suco.";
+            case "r4.boxes.inspect":
+                return "As caixas parecem ter coisas valiosas. Você pode tentar quebrá-las à força, mesmo com grandes chances de falhar.";
+            case "r4.boxes.force":
+                return "Você tenta quebrar uma caixa de ferro. O resultado do teste determina se consegue abri-la ou se se machuca.";
+            case "r4.boxes.lockpick":
+                return "Você tenta abrir o cadeado de uma caixa de ferro com o lockpick.";
+            case "r4.boxes.progress":
+                return "As caixas de ferro abertas e as tentativas realizadas são mostradas conforme seu progresso.";
+            case "r4.boxes.complete":
+                return "As duas caixas de metal deste corredor já foram abertas.";
+            case "r4.enter.fifth_room":
+                return "Você abre a porta e encontra um corredor coberto por poças de látex, caixas pequenas e computadores abandonados.";
+            case "r4.return.circular_room":
+                return "Você volta para a sala circular. A porta à esquerda continua destrancada.";
+            case "r5.enter.warehouse":
+                return "Você atravessa o corredor coberto de látex e entra em um armazém cheio de caixas.";
+            case "r5.computer.retrieve":
+                return "Você tenta retirar o computador e carregá-lo até a base. O resultado depende dos testes realizados no corredor e no transporte.";
+            case "r5.computer.collected":
+                return "Você já conseguiu levar um computador para sua base.";
+            case "r5.computer.broken":
+                return "O computador caiu e foi completamente destruído.";
+            case "r5.crates.search":
+                return "Você começa a vasculhar as pequenas caixas do corredor em busca de itens úteis.";
+            case "r5.crates.searched":
+                return "Essas caixas só podiam ser vasculhadas uma vez e não podem ser desmontadas.";
+            case "r5.door.closed":
+                return "A porta no fim do corredor ainda não pode ser aberta nesta etapa.";
+            case "r5.return.fourth_room":
+                return "Você retorna à sala das caixas de ferro, atravessando o corredor de látex se necessário.";
+            case "r6.computer.retrieve":
+                return "Você tenta levar o computador reserva do armazém até a base.";
+            case "r6.crates.loot":
+                return "Você decide procurar algo útil entre as caixas do armazém.";
+            case "r6.crates.complete":
+                return "Você já vasculhou todas as caixas do armazém.";
+            case "r6.crates.disassemble":
+                return "Você desmonta as caixas e separa o papelão para guardar.";
+            case "r6.crates.cardboard_complete":
+                return "Você já retirou todo o papelão aproveitável dessas caixas.";
+            case "r6.return.fifth_room":
+                return "Você consegue voltar ao corredor principal da sala 05.";
+            default:
+                return "";
+        }
+    }
+
+    public static CampaignButtonDefinition campaignButton(String id) {
+        for (CampaignButtonDefinition button : CAMPAIGN_BUTTONS) {
+            if (button.id.equals(id)) return button;
+        }
+        return null;
+    }
+
+    public static List<CampaignButtonDefinition> campaignButtonsForRoom(int roomId) {
+        List<CampaignButtonDefinition> result = new ArrayList<>();
+        for (CampaignButtonDefinition button : CAMPAIGN_BUTTONS) {
+            if (button.roomId == roomId) result.add(button);
+        }
+        return result;
+    }
+
+    public final List<Room> rooms = new ArrayList<>();
+    public final Set<Connection> connections = new LinkedHashSet<>();
+    public int nextId = 1;
+    public int nextButtonId = 1;
+
+    public enum Shape {
+        RECTANGLE("Retangular"),
+        OCTAGON("Octogonal");
+
+        private final String label;
+
+        Shape(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    public enum ButtonAction {
+        MESSAGE("Mostrar texto"),
+        MOVE("Mover para sala"),
+        INVENTORY("Modificar inventário"),
+        COMBAT("Iniciar combate"),
+        SKILL_CHECK("Teste de perícia"),
+        CHANCE_CHECK("Teste de chance");
+
+        private final String label;
+
+        ButtonAction(String label) {
+            this.label = label;
+        }
+
+        @Override public String toString() { return label; }
+    }
+
+    public enum InventoryOperation {
+        ADD("Adicionar"),
+        REMOVE("Remover");
+
+        private final String label;
+
+        InventoryOperation(String label) {
+            this.label = label;
+        }
+
+        @Override public String toString() { return label; }
+    }
+
+    public enum EnemyType {
+        WHITE_GOO("Gosma branca"),
+        KNIGHT_LATEX("Knight Latex");
+
+        private final String label;
+
+        EnemyType(String label) {
+            this.label = label;
+        }
+
+        @Override public String toString() { return label; }
+    }
+
+    public enum CampaignProgressRequirement {
+        NONE("Nenhum"),
+        SECOND_ROOM_VISITED("Visitou a sala 2"),
+        THIRD_ROOM_VISITED("Visitou a sala 3"),
+        FOURTH_ROOM_VISITED("Visitou a sala 4"),
+        KNIGHT_DEFEATED("Derrotou o Knight Latex"),
+        BASE_UNLOCKED("Liberou a base"),
+        FIFTH_ROOM_VISITED("Visitou a sala 5"),
+        WAREHOUSE_VISITED("Descobriu o armazém"),
+        GOO_ENEMY_DEFEATED("Derrotou a gosma");
+
+        private final String label;
+
+        CampaignProgressRequirement(String label) {
+            this.label = label;
+        }
+
+        @Override public String toString() { return label; }
+    }
+
+    public static final class Room {
+        public final int id;
+        public String title;
+        public String text;
+        public double x;
+        public double y;
+        public boolean visible;
+        public Shape shape;
+        public double width;
+        public double height;
+        public final List<RoomButton> buttons = new ArrayList<>();
+        public final Map<String, CampaignButtonOverride> campaignButtonOverrides =
+                new LinkedHashMap<>();
+
+        public Room(int id, String title, String text, double x, double y, boolean visible) {
+            this(id, title, text, x, y, visible, defaultGeometry(id));
+        }
+
+        private Room(int id, String title, String text, double x, double y,
+                boolean visible, Geometry geometry) {
+            this(id, title, text, x, y, visible, geometry.shape, geometry.width, geometry.height);
+        }
+
+        public Room(int id, String title, String text, double x, double y, boolean visible,
+                Shape shape, double width, double height) {
+            this.id = id;
+            this.title = title;
+            this.text = text;
+            this.x = x;
+            this.y = y;
+            this.visible = visible;
+            this.shape = shape;
+            this.width = width;
+            this.height = height;
+            snapToGrid();
+        }
+
+        public void snapToGrid() {
+            x = snapCenterToGrid(x, width);
+            y = snapCenterToGrid(y, height);
+        }
+
+        @Override
+        public String toString() {
+            return "#" + id + " " + title;
+        }
+    }
+
+    public static final class RoomButton {
+        public final int id;
+        public String label;
+        public ButtonAction action;
+        public String text;
+        public int targetRoomId;
+        public String itemName;
+        public int itemQuantity;
+        public InventoryOperation inventoryOperation;
+        public EnemyType enemyType;
+        public String skillName;
+        public int difficulty;
+        public int chancePercent;
+        public String failureText;
+        public int energyCost;
+        public String requiredItemName;
+        public int requiredItemQuantity;
+        public String requiredSkillName;
+        public int requiredSkillValue;
+        public CampaignProgressRequirement requiredProgress;
+        public int hpEffect;
+        public int energyEffect;
+        public int infectionEffect;
+        public int daysEffect;
+        /** Zero means unlimited. */
+        public int maxUses;
+
+        public RoomButton(int id, String label) {
+            this.id = id;
+            this.label = label;
+            this.action = ButtonAction.MESSAGE;
+            this.text = "";
+            this.itemName = "";
+            this.itemQuantity = 1;
+            this.inventoryOperation = InventoryOperation.ADD;
+            this.enemyType = EnemyType.WHITE_GOO;
+            this.skillName = "Percepção";
+            this.difficulty = 10;
+            this.chancePercent = 50;
+            this.failureText = "";
+            this.requiredItemName = "";
+            this.requiredItemQuantity = 1;
+            this.requiredSkillName = "";
+            this.requiredProgress = CampaignProgressRequirement.NONE;
+        }
+
+        @Override public String toString() { return label; }
+    }
+
+    public static final class CampaignButtonDefinition {
+        public final int roomId;
+        public final String id;
+        public final String defaultLabel;
+        public final String defaultDescription;
+
+        private CampaignButtonDefinition(int roomId, String id, String defaultLabel) {
+            this.roomId = roomId;
+            this.id = id;
+            this.defaultLabel = defaultLabel;
+            this.defaultDescription = defaultCampaignDescription(id);
+        }
+
+        @Override public String toString() { return defaultLabel; }
+    }
+
+    public static final class CampaignButtonOverride {
+        public String label;
+        public boolean visible;
+        public String afterClickDescription;
+        public String storyOverride;
+
+        public CampaignButtonOverride(String label, boolean visible) {
+            this(label, visible, "", "");
+        }
+
+        public CampaignButtonOverride(String label, boolean visible, String afterClickDescription) {
+            this(label, visible, afterClickDescription, "");
+        }
+
+        public CampaignButtonOverride(String label, boolean visible,
+                String afterClickDescription, String storyOverride) {
+            this.label = label;
+            this.visible = visible;
+            this.afterClickDescription = afterClickDescription;
+            this.storyOverride = storyOverride;
+        }
+    }
+
+    public static final class Connection {
+        public final int fromId;
+        public final int toId;
+        public double corridorWidth;
+
+        public Connection(int firstId, int secondId) {
+            this(firstId, secondId, defaultCorridorWidth(firstId, secondId));
+        }
+
+        public Connection(int firstId, int secondId, double corridorWidth) {
+            fromId = Math.min(firstId, secondId);
+            toId = Math.max(firstId, secondId);
+            this.corridorWidth = corridorWidth;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (!(other instanceof Connection)) return false;
+            Connection connection = (Connection) other;
+            return fromId == connection.fromId && toId == connection.toId;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * fromId + toId;
+        }
+
+        @Override
+        public String toString() {
+            return "#" + fromId + " <-> #" + toId + " (" + corridorWidth + " m)";
+        }
+    }
+
+    public static MapLayout defaultMap() {
+        MapLayout map = new MapLayout();
+        map.rooms.add(new Room(1, "Sala 01 - Contenção", "", 0, -16, true));
+        map.rooms.add(new Room(2, "Sala 02 - Laboratório circular", "", 0, 0, true));
+        map.rooms.add(new Room(3, "Sala 03 - Laranjeira", "", 21, 0, true));
+        map.rooms.add(new Room(4, "Sala 04 - Caixas de ferro", "", -16, 0, true));
+        map.rooms.add(new Room(5, "Sala 05 - Corredor de látex", "", -40, 0, true));
+        map.rooms.add(new Room(6, "Armazém", "", -40, 14, true));
+        map.connections.add(new Connection(1, 2));
+        map.connections.add(new Connection(2, 3));
+        map.connections.add(new Connection(2, 4));
+        map.connections.add(new Connection(4, 5));
+        map.connections.add(new Connection(5, 6));
+        map.nextId = 7;
+        map.nextButtonId = 1;
+        return map;
+    }
+
+    public Room room(int id) {
+        for (Room room : rooms) {
+            if (room.id == id) return room;
+        }
+        return null;
+    }
+
+    public static Path findGameMapFile() {
+        String configured = System.getProperty("rpg.map.file", "").trim();
+        if (!configured.isEmpty()) {
+            return Paths.get(configured).toAbsolutePath().normalize();
+        }
+
+        List<Path> roots = new ArrayList<>();
+        roots.add(Paths.get(System.getProperty("user.dir", ".")).toAbsolutePath().normalize());
+        try {
+            java.security.CodeSource codeSource = MapLayout.class.getProtectionDomain().getCodeSource();
+            if (codeSource != null) {
+                URI sourceUri = codeSource.getLocation().toURI();
+                Path source = Paths.get(sourceUri).toAbsolutePath().normalize();
+                roots.add(Files.isDirectory(source) ? source : source.getParent());
+            }
+        } catch (URISyntaxException | IllegalArgumentException exception) {
+            System.err.println("[MAPA] Não foi possível localizar a pasta do editor: "
+                    + exception.getMessage());
+        }
+
+        for (Path root : roots) {
+            for (Path current = root; current != null; current = current.getParent()) {
+                if (isGameFolder(current)) {
+                    return current.resolve("save").resolve(FILE_NAME);
+                }
+                Path nestedGame = current.resolve("the rpg");
+                if (isGameFolder(nestedGame)) {
+                    return nestedGame.resolve("save").resolve(FILE_NAME);
+                }
+            }
+        }
+
+        for (Path root : roots) {
+            for (Path current = root; current != null; current = current.getParent()) {
+                Path nestedSave = current.resolve("the rpg").resolve("save");
+                if (Files.isDirectory(nestedSave)) {
+                    return nestedSave.resolve(FILE_NAME);
+                }
+                Path directSave = current.resolve("save");
+                if (Files.isDirectory(directSave)) {
+                    return directSave.resolve(FILE_NAME);
+                }
+            }
+        }
+        return Paths.get(System.getProperty("user.dir", "."))
+                .toAbsolutePath().normalize().resolve("save").resolve(FILE_NAME);
+    }
+
+    private static boolean isGameFolder(Path directory) {
+        return Files.isRegularFile(directory.resolve("RPG.jar"))
+                || Files.isRegularFile(directory.resolve("RPG.exe"));
+    }
+
+    public static MapLayout read(Path path) throws IOException {
+        return parse(Files.readString(path, StandardCharsets.UTF_8));
+    }
+
+    public static MapLayout parse(String json) {
+        Object parsed = new JsonParser(json).parse();
+        Map<String, Object> root = object(parsed, "documento");
+        if (!FORMAT.equals(string(root.get("format"), "format"))) {
+            throw invalid("Formato do mapa não reconhecido.");
+        }
+        int version = integer(root.get("version"), "version");
+        if (version < 1 || version > CURRENT_VERSION) {
+            throw invalid("Versão do mapa não suportada: " + version + ".");
+        }
+
+        List<Object> serializedRooms = array(root.get("rooms"), "rooms");
+        if (serializedRooms.size() > MAX_ROOMS) {
+            throw invalid("O mapa excede o limite de " + MAX_ROOMS + " salas.");
+        }
+
+        MapLayout map = new MapLayout();
+        Set<Integer> ids = new LinkedHashSet<>();
+        for (Object serializedRoom : serializedRooms) {
+            Map<String, Object> data = object(serializedRoom, "sala");
+            int id = integer(data.get("id"), "room.id");
+            if (id < 1 || !ids.add(id)) {
+                throw invalid("Cada sala precisa ter um ID positivo e exclusivo.");
+            }
+            String title = string(data.get("title"), "room.title");
+            String text = string(data.get("text"), "room.text");
+            if (title.length() > MAX_TITLE_LENGTH || text.length() > MAX_TEXT_LENGTH) {
+                throw invalid("O título ou o texto de uma sala excede o limite permitido.");
+            }
+            double[] defaultPosition = defaultPosition(id);
+            Geometry defaultGeometry = defaultGeometry(id);
+            double x = data.containsKey("x") ? decimal(data.get("x"), "room.x") : defaultPosition[0];
+            double y = data.containsKey("y") ? decimal(data.get("y"), "room.y") : defaultPosition[1];
+            boolean visible = data.containsKey("visible")
+                    ? bool(data.get("visible"), "room.visible") : true;
+            Shape shape = data.containsKey("shape")
+                    ? parseShape(string(data.get("shape"), "room.shape")) : defaultGeometry.shape;
+            double width = data.containsKey("width")
+                    ? decimal(data.get("width"), "room.width") : defaultGeometry.width;
+            double height = data.containsKey("height")
+                    ? decimal(data.get("height"), "room.height") : defaultGeometry.height;
+            Room room = new Room(id, title, text, x, y, visible, shape, width, height);
+            if (data.containsKey("buttons")) {
+                for (Object serializedButton : array(data.get("buttons"), "room.buttons")) {
+                    Map<String, Object> buttonData = object(serializedButton, "botão");
+                    RoomButton button = parseRoomButton(buttonData);
+                    room.buttons.add(button);
+                }
+            }
+            if (data.containsKey("campaignButtons")) {
+                for (Object serializedButton : array(
+                        data.get("campaignButtons"), "room.campaignButtons")) {
+                    Map<String, Object> buttonData = object(serializedButton, "botão de campanha");
+                    String buttonId = string(buttonData.get("id"), "campaignButton.id");
+                    String label = string(buttonData.get("label"), "campaignButton.label");
+                    boolean campaignVisible =
+                            bool(buttonData.get("visible"), "campaignButton.visible");
+                    String description = buttonData.containsKey("description")
+                            ? string(buttonData.get("description"), "campaignButton.description")
+                            : "";
+                    String storyOverride = buttonData.containsKey("storyOverride")
+                            ? string(buttonData.get("storyOverride"), "campaignButton.storyOverride")
+                            : "";
+                    if (room.campaignButtonOverrides.put(buttonId,
+                            new CampaignButtonOverride(label, campaignVisible,
+                                    description, storyOverride)) != null) {
+                        throw invalid("Um botão de campanha foi configurado mais de uma vez.");
+                    }
+                }
+            }
+            map.rooms.add(room);
+        }
+        map.rooms.sort(Comparator.comparingInt(room -> room.id));
+
+        int highestId = map.rooms.stream().mapToInt(room -> room.id).max().orElse(0);
+        map.nextId = root.containsKey("nextId")
+                ? integer(root.get("nextId"), "nextId") : highestId + 1;
+        if (map.nextId <= highestId) {
+            throw invalid("nextId precisa ser maior que todos os IDs das salas.");
+        }
+        int highestButtonId = map.rooms.stream()
+                .flatMap(room -> room.buttons.stream())
+                .mapToInt(button -> button.id).max().orElse(0);
+        map.nextButtonId = root.containsKey("nextButtonId")
+                ? integer(root.get("nextButtonId"), "nextButtonId") : highestButtonId + 1;
+        if (map.nextButtonId <= highestButtonId) {
+            throw invalid("nextButtonId precisa ser maior que todos os IDs dos botões.");
+        }
+
+        if (root.containsKey("connections")) {
+            for (Object serializedConnection : array(root.get("connections"), "connections")) {
+                Map<String, Object> data = object(serializedConnection, "conexão");
+                int fromId = integer(data.get("from"), "connection.from");
+                int toId = integer(data.get("to"), "connection.to");
+                double corridorWidth = data.containsKey("corridorWidth")
+                        ? decimal(data.get("corridorWidth"), "connection.corridorWidth")
+                        : defaultCorridorWidth(fromId, toId);
+                map.addConnection(fromId, toId, corridorWidth);
+            }
+        } else if (version == 1) {
+            map.addDefaultConnections();
+        }
+        map.validate();
+        return map;
+    }
+
+    public void addConnection(int fromId, int toId) {
+        addConnection(fromId, toId, defaultCorridorWidth(fromId, toId));
+    }
+
+    public void addConnection(int fromId, int toId, double corridorWidth) {
+        if (fromId == toId || room(fromId) == null || room(toId) == null) {
+            throw invalid("Uma conexão precisa ligar duas salas diferentes que existam.");
+        }
+        if (!Double.isFinite(corridorWidth) || corridorWidth < 0.5 || corridorWidth > 10) {
+            throw invalid("A grossura do corredor precisa estar entre 0,5 e 10 metros.");
+        }
+        connections.add(new Connection(fromId, toId, corridorWidth));
+    }
+
+    public void validate() {
+        if (rooms.size() > MAX_ROOMS) throw invalid("O mapa contém salas demais.");
+        Set<Integer> ids = new LinkedHashSet<>();
+        Set<Integer> buttonIds = new LinkedHashSet<>();
+        int highestId = 0;
+        for (Room room : rooms) {
+            if (room == null || room.id < 1 || !ids.add(room.id)) {
+                throw invalid("Os IDs das salas precisam ser positivos e exclusivos.");
+            }
+            if (room.title == null || room.text == null
+                    || room.title.length() > MAX_TITLE_LENGTH
+                    || room.text.length() > MAX_TEXT_LENGTH) {
+                throw invalid("O título ou o texto de uma sala é inválido.");
+            }
+            if (!Double.isFinite(room.x) || !Double.isFinite(room.y)
+                    || Math.abs(room.x) > 10000 || Math.abs(room.y) > 10000) {
+                throw invalid("A posição de uma sala está fora do limite permitido.");
+            }
+            if (room.shape == null || !Double.isFinite(room.width) || !Double.isFinite(room.height)
+                    || room.width < 3 || room.width > 100
+                    || room.height < 3 || room.height > 100) {
+                throw invalid("O formato ou as dimensões da sala são inválidos.");
+            }
+            if (!isGridAligned(room.x - room.width / 2)
+                    || !isGridAligned(room.y - room.height / 2)) {
+                throw invalid("As paredes da sala precisam coincidir com a grade de 1 metro.");
+            }
+            if (room.buttons == null || room.buttons.size() > MAX_BUTTONS_PER_ROOM) {
+                throw invalid("Cada sala pode ter até " + MAX_BUTTONS_PER_ROOM + " botões.");
+            }
+            for (RoomButton button : room.buttons) {
+                validateButton(room, button, buttonIds);
+            }
+            for (Map.Entry<String, CampaignButtonOverride> entry
+                    : room.campaignButtonOverrides.entrySet()) {
+                CampaignButtonDefinition definition = campaignButton(entry.getKey());
+                CampaignButtonOverride override = entry.getValue();
+                if (definition == null || definition.roomId != room.id
+                        || override == null || override.label == null
+                        || override.afterClickDescription == null || override.storyOverride == null
+                        || override.label.length() > MAX_TITLE_LENGTH
+                        || override.afterClickDescription.length() > MAX_TEXT_LENGTH
+                        || override.storyOverride.length() > MAX_TEXT_LENGTH) {
+                    throw invalid("A configuração de um botão original da sala é inválida.");
+                }
+            }
+            highestId = Math.max(highestId, room.id);
+        }
+        if (nextId <= highestId) throw invalid("O próximo ID precisa ser maior que os IDs existentes.");
+        int highestButtonId = buttonIds.stream().mapToInt(Integer::intValue).max().orElse(0);
+        if (nextButtonId <= highestButtonId) {
+            throw invalid("O próximo ID de botão precisa ser maior que os IDs existentes.");
+        }
+        for (Connection connection : connections) {
+            if (connection.fromId == connection.toId
+                    || !ids.contains(connection.fromId) || !ids.contains(connection.toId)) {
+                throw invalid("Uma conexão aponta para uma sala inexistente.");
+            }
+            if (!Double.isFinite(connection.corridorWidth)
+                    || connection.corridorWidth < 0.5 || connection.corridorWidth > 10) {
+                throw invalid("A grossura do corredor precisa estar entre 0,5 e 10 metros.");
+            }
+        }
+    }
+
+    public void write(Path path) throws IOException {
+        validate();
+        Path target = path.toAbsolutePath().normalize();
+        Path parent = target.getParent();
+        if (parent == null) throw new IOException("O destino do mapa não possui uma pasta válida.");
+        Files.createDirectories(parent);
+        Path temporary = Files.createTempFile(parent, "mapa-rpg-", ".tmp");
+        try {
+            Files.writeString(temporary, toJson(), StandardCharsets.UTF_8);
+            try {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    public String toJson() {
+        validate();
+        StringBuilder json = new StringBuilder(512);
+        json.append("{\n  \"format\": \"").append(FORMAT)
+                .append("\",\n  \"version\": ").append(CURRENT_VERSION)
+                .append(",\n  \"nextId\": ").append(nextId)
+                .append(",\n  \"nextButtonId\": ").append(nextButtonId)
+                .append(",\n  \"rooms\": [");
+        for (int index = 0; index < rooms.size(); index++) {
+            Room room = rooms.get(index);
+            json.append(index == 0 ? "\n" : ",\n")
+                    .append("    {\"id\": ").append(room.id)
+                    .append(", \"title\": \"").append(escape(room.title))
+                    .append("\", \"text\": \"").append(escape(room.text))
+                    .append("\", \"x\": ").append(room.x)
+                    .append(", \"y\": ").append(room.y)
+                    .append(", \"visible\": ").append(room.visible)
+                    .append(", \"shape\": \"").append(shapeValue(room.shape))
+                    .append("\", \"width\": ").append(room.width)
+                    .append(", \"height\": ").append(room.height)
+                    .append(", \"buttons\": [");
+            for (int buttonIndex = 0; buttonIndex < room.buttons.size(); buttonIndex++) {
+                RoomButton button = room.buttons.get(buttonIndex);
+                json.append(buttonIndex == 0 ? "" : ", ")
+                        .append("{\"id\": ").append(button.id)
+                        .append(", \"label\": \"").append(escape(button.label))
+                        .append("\", \"action\": \"").append(actionValue(button.action))
+                        .append("\", \"text\": \"").append(escape(button.text))
+                        .append("\", \"targetRoom\": ").append(button.targetRoomId)
+                        .append(", \"itemName\": \"").append(escape(button.itemName))
+                        .append("\", \"itemQuantity\": ").append(button.itemQuantity)
+                        .append(", \"inventoryOperation\": \"")
+                        .append(operationValue(button.inventoryOperation))
+                        .append("\", \"enemy\": \"").append(enemyValue(button.enemyType))
+                        .append("\", \"skill\": \"").append(escape(button.skillName))
+                        .append("\", \"difficulty\": ").append(button.difficulty)
+                        .append(", \"chancePercent\": ").append(button.chancePercent)
+                        .append(", \"failureText\": \"").append(escape(button.failureText))
+                        .append("\", \"maxUses\": ").append(button.maxUses)
+                        .append(", \"energyCost\": ").append(button.energyCost)
+                        .append(", \"requiredItemName\": \"").append(escape(button.requiredItemName))
+                        .append("\", \"requiredItemQuantity\": ").append(button.requiredItemQuantity)
+                        .append(", \"requiredSkillName\": \"").append(escape(button.requiredSkillName))
+                        .append("\", \"requiredSkillValue\": ").append(button.requiredSkillValue)
+                        .append(", \"requiredProgress\": \"").append(button.requiredProgress.name())
+                        .append("\", \"hpEffect\": ").append(button.hpEffect)
+                        .append(", \"energyEffect\": ").append(button.energyEffect)
+                        .append(", \"infectionEffect\": ").append(button.infectionEffect)
+                        .append(", \"daysEffect\": ").append(button.daysEffect).append("}");
+            }
+            json.append("], \"campaignButtons\": [");
+            int campaignIndex = 0;
+            for (Map.Entry<String, CampaignButtonOverride> entry
+                    : room.campaignButtonOverrides.entrySet()) {
+                CampaignButtonOverride override = entry.getValue();
+                json.append(campaignIndex++ == 0 ? "" : ", ")
+                        .append("{\"id\": \"").append(escape(entry.getKey()))
+                        .append("\", \"label\": \"").append(escape(override.label))
+                        .append("\", \"visible\": ").append(override.visible)
+                        .append(", \"description\": \"").append(escape(override.afterClickDescription))
+                        .append("\", \"storyOverride\": \"").append(escape(override.storyOverride))
+                        .append("\"}");
+            }
+            json.append("]}");
+        }
+        if (!rooms.isEmpty()) json.append('\n');
+        json.append("  ],\n  \"connections\": [");
+        int index = 0;
+        for (Connection connection : connections) {
+            json.append(index++ == 0 ? "\n" : ",\n")
+                    .append("    {\"from\": ").append(connection.fromId)
+                    .append(", \"to\": ").append(connection.toId)
+                    .append(", \"corridorWidth\": ").append(connection.corridorWidth).append("}");
+        }
+        if (!connections.isEmpty()) json.append('\n');
+        return json.append("  ]\n}\n").toString();
+    }
+
+    private void addDefaultConnections() {
+        int[][] defaults = {{1, 2}, {2, 3}, {2, 4}, {4, 5}, {5, 6}};
+        for (int[] edge : defaults) {
+            if (room(edge[0]) != null && room(edge[1]) != null) {
+                connections.add(new Connection(edge[0], edge[1]));
+            }
+        }
+    }
+
+    private static double defaultCorridorWidth(int firstId, int secondId) {
+        return firstId <= 6 && secondId <= 6 ? 2.8 : 2.0;
+    }
+
+    private static RoomButton parseRoomButton(Map<String, Object> data) {
+        int id = integer(data.get("id"), "button.id");
+        RoomButton button = new RoomButton(id, string(data.get("label"), "button.label"));
+        button.action = parseButtonAction(string(data.get("action"), "button.action"));
+        button.text = string(data.get("text"), "button.text");
+        button.targetRoomId = integer(data.get("targetRoom"), "button.targetRoom");
+        button.itemName = string(data.get("itemName"), "button.itemName");
+        button.itemQuantity = integer(data.get("itemQuantity"), "button.itemQuantity");
+        button.inventoryOperation = parseInventoryOperation(
+                string(data.get("inventoryOperation"), "button.inventoryOperation"));
+        button.enemyType = parseEnemyType(string(data.get("enemy"), "button.enemy"));
+        button.skillName = data.containsKey("skill")
+                ? string(data.get("skill"), "button.skill") : "Percepção";
+        button.difficulty = data.containsKey("difficulty")
+                ? integer(data.get("difficulty"), "button.difficulty") : 10;
+        button.chancePercent = data.containsKey("chancePercent")
+                ? integer(data.get("chancePercent"), "button.chancePercent") : 50;
+        button.failureText = data.containsKey("failureText")
+                ? string(data.get("failureText"), "button.failureText") : "";
+        button.maxUses = integer(data.get("maxUses"), "button.maxUses");
+        button.energyCost = data.containsKey("energyCost")
+                ? integer(data.get("energyCost"), "button.energyCost") : 0;
+        button.requiredItemName = data.containsKey("requiredItemName")
+                ? string(data.get("requiredItemName"), "button.requiredItemName") : "";
+        button.requiredItemQuantity = data.containsKey("requiredItemQuantity")
+                ? integer(data.get("requiredItemQuantity"), "button.requiredItemQuantity") : 1;
+        button.requiredSkillName = data.containsKey("requiredSkillName")
+                ? string(data.get("requiredSkillName"), "button.requiredSkillName") : "";
+        button.requiredSkillValue = data.containsKey("requiredSkillValue")
+                ? integer(data.get("requiredSkillValue"), "button.requiredSkillValue") : 0;
+        button.requiredProgress = data.containsKey("requiredProgress")
+                ? parseCampaignProgressRequirement(
+                        string(data.get("requiredProgress"), "button.requiredProgress"))
+                : CampaignProgressRequirement.NONE;
+        button.hpEffect = data.containsKey("hpEffect")
+                ? signedInteger(data.get("hpEffect"), "button.hpEffect") : 0;
+        button.energyEffect = data.containsKey("energyEffect")
+                ? signedInteger(data.get("energyEffect"), "button.energyEffect") : 0;
+        button.infectionEffect = data.containsKey("infectionEffect")
+                ? signedInteger(data.get("infectionEffect"), "button.infectionEffect") : 0;
+        button.daysEffect = data.containsKey("daysEffect")
+                ? integer(data.get("daysEffect"), "button.daysEffect") : 0;
+        return button;
+    }
+
+    private void validateButton(Room room, RoomButton button, Set<Integer> buttonIds) {
+        if (button == null || button.id < 1 || !buttonIds.add(button.id)) {
+            throw invalid("Os IDs dos botões precisam ser positivos e exclusivos.");
+        }
+        if (button.label == null || button.label.isBlank()
+                || button.label.length() > MAX_TITLE_LENGTH
+                || button.text == null || button.text.length() > MAX_TEXT_LENGTH
+                || button.action == null || button.maxUses < 0 || button.maxUses > 999
+                || button.itemQuantity < 1 || button.itemQuantity > 999
+                || button.inventoryOperation == null || button.enemyType == null
+                || button.itemName == null || button.itemName.length() > MAX_TITLE_LENGTH
+                || button.skillName == null || !SKILLS.contains(button.skillName)
+                || button.difficulty < 1 || button.difficulty > 40
+                || button.chancePercent < 0 || button.chancePercent > 100
+                || button.failureText == null || button.failureText.length() > MAX_TEXT_LENGTH
+                || button.energyCost < 0 || button.energyCost > 999
+                || button.requiredItemName == null
+                || button.requiredItemName.length() > MAX_TITLE_LENGTH
+                || button.requiredItemQuantity < 1 || button.requiredItemQuantity > 999
+                || button.requiredSkillName == null
+                || (!button.requiredSkillName.isEmpty()
+                        && !SKILLS.contains(button.requiredSkillName))
+                || button.requiredSkillValue < 0 || button.requiredSkillValue > 40
+                || (button.requiredSkillName.isEmpty() && button.requiredSkillValue != 0)
+                || button.requiredProgress == null
+                || button.hpEffect < -999 || button.hpEffect > 999
+                || button.energyEffect < -999 || button.energyEffect > 999
+                || button.infectionEffect < -999 || button.infectionEffect > 999
+                || button.daysEffect < 0 || button.daysEffect > 365) {
+            throw invalid("A configuração de um botão é inválida.");
+        }
+        if (button.action == ButtonAction.MOVE) {
+            if (button.targetRoomId == room.id || room(button.targetRoomId) == null
+                    || !hasConnection(room.id, button.targetRoomId)) {
+                throw invalid("Um botão de movimento precisa apontar para uma sala conectada.");
+            }
+        }
+        if (button.action == ButtonAction.INVENTORY && button.itemName.isBlank()) {
+            throw invalid("Informe o nome do item para o botão de inventário.");
+        }
+        if (button.action == ButtonAction.SKILL_CHECK && button.skillName.isBlank()) {
+            throw invalid("Selecione uma perícia para o teste do botão.");
+        }
+    }
+
+    private boolean hasConnection(int firstId, int secondId) {
+        return connections.contains(new Connection(firstId, secondId));
+    }
+
+    private static ButtonAction parseButtonAction(String value) {
+        for (ButtonAction action : ButtonAction.values()) {
+            if (actionValue(action).equals(value)) return action;
+        }
+        throw invalid("Ação de botão não reconhecida: " + value + ".");
+    }
+
+    private static String actionValue(ButtonAction action) {
+        switch (action) {
+            case MESSAGE: return "message";
+            case MOVE: return "move";
+            case INVENTORY: return "inventory";
+            case COMBAT: return "combat";
+            case SKILL_CHECK: return "skill_check";
+            case CHANCE_CHECK: return "chance_check";
+            default: throw invalid("Ação de botão não reconhecida.");
+        }
+    }
+
+    private static InventoryOperation parseInventoryOperation(String value) {
+        if ("add".equals(value)) return InventoryOperation.ADD;
+        if ("remove".equals(value)) return InventoryOperation.REMOVE;
+        throw invalid("Operação de inventário não reconhecida: " + value + ".");
+    }
+
+    private static String operationValue(InventoryOperation operation) {
+        return operation == InventoryOperation.REMOVE ? "remove" : "add";
+    }
+
+    private static EnemyType parseEnemyType(String value) {
+        if ("white_goo".equals(value)) return EnemyType.WHITE_GOO;
+        if ("knight_latex".equals(value)) return EnemyType.KNIGHT_LATEX;
+        throw invalid("Inimigo não reconhecido: " + value + ".");
+    }
+
+    private static String enemyValue(EnemyType enemy) {
+        return enemy == EnemyType.KNIGHT_LATEX ? "knight_latex" : "white_goo";
+    }
+
+    private static CampaignProgressRequirement parseCampaignProgressRequirement(String value) {
+        try {
+            return CampaignProgressRequirement.valueOf(value);
+        } catch (IllegalArgumentException exception) {
+            throw invalid("Requisito de progresso não reconhecido: " + value + ".");
+        }
+    }
+
+    private static double[] defaultPosition(int id) {
+        switch (id) {
+            case 1: return new double[]{0, -16};
+            case 2: return new double[]{0, 0};
+            case 3: return new double[]{21, 0};
+            case 4: return new double[]{-16, 0};
+            case 5: return new double[]{-40, 0};
+            case 6: return new double[]{-40, 14};
+            default:
+                int offset = Math.max(0, id - 7);
+                return new double[]{32 + (offset % 4) * 14, 18 + (offset / 4) * 14};
+        }
+    }
+
+    private static final class Geometry {
+        final Shape shape;
+        final double width;
+        final double height;
+
+        Geometry(Shape shape, double width, double height) {
+            this.shape = shape;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    private static Geometry defaultGeometry(int id) {
+        switch (id) {
+            case 1: return new Geometry(Shape.RECTANGLE, 12, 11);
+            case 2: return new Geometry(Shape.OCTAGON, 12, 10);
+            case 3: return new Geometry(Shape.RECTANGLE, 20, 19);
+            case 4: return new Geometry(Shape.RECTANGLE, 11, 7);
+            case 5: return new Geometry(Shape.RECTANGLE, 26, 12);
+            case 6: return new Geometry(Shape.RECTANGLE, 10, 12);
+            default: return new Geometry(Shape.RECTANGLE, 12, 10);
+        }
+    }
+
+    private static Shape parseShape(String value) {
+        if ("rectangle".equalsIgnoreCase(value)) return Shape.RECTANGLE;
+        if ("octagon".equalsIgnoreCase(value)) return Shape.OCTAGON;
+        throw invalid("Formato de sala não reconhecido: " + value + ".");
+    }
+
+    private static String shapeValue(Shape shape) {
+        return shape == Shape.OCTAGON ? "octagon" : "rectangle";
+    }
+
+    private static double snapCenterToGrid(double center, double size) {
+        if (!Double.isFinite(center) || !Double.isFinite(size)) return center;
+        return Math.round(center - size / 2) + size / 2;
+    }
+
+    private static boolean isGridAligned(double edge) {
+        return Double.isFinite(edge) && Math.abs(edge - Math.rint(edge)) < 0.0000001;
+    }
+
+    private static String escape(String text) {
+        StringBuilder escaped = new StringBuilder(text.length() + 16);
+        for (int index = 0; index < text.length(); index++) {
+            char character = text.charAt(index);
+            switch (character) {
+                case '"': escaped.append("\\\""); break;
+                case '\\': escaped.append("\\\\"); break;
+                case '\b': escaped.append("\\b"); break;
+                case '\f': escaped.append("\\f"); break;
+                case '\n': escaped.append("\\n"); break;
+                case '\r': escaped.append("\\r"); break;
+                case '\t': escaped.append("\\t"); break;
+                default:
+                    if (character < 0x20) {
+                        escaped.append(String.format("\\u%04x", (int) character));
+                    } else {
+                        escaped.append(character);
+                    }
+            }
+        }
+        return escaped.toString();
+    }
+
+    private static Map<String, Object> object(Object value, String field) {
+        if (!(value instanceof Map)) throw invalid(field + " deve ser um objeto.");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = (Map<String, Object>) value;
+        return result;
+    }
+
+    private static List<Object> array(Object value, String field) {
+        if (!(value instanceof List)) throw invalid(field + " deve ser uma lista.");
+        @SuppressWarnings("unchecked")
+        List<Object> result = (List<Object>) value;
+        return result;
+    }
+
+    private static String string(Object value, String field) {
+        if (!(value instanceof String)) throw invalid(field + " deve ser texto.");
+        return (String) value;
+    }
+
+    private static int integer(Object value, String field) {
+        if (!(value instanceof Number)) throw invalid(field + " deve ser um número inteiro.");
+        double number = ((Number) value).doubleValue();
+        if (!Double.isFinite(number) || number != Math.rint(number)
+                || number < 0 || number > Integer.MAX_VALUE) {
+            throw invalid(field + " deve ser um número inteiro positivo.");
+        }
+        return (int) number;
+    }
+
+    private static int signedInteger(Object value, String field) {
+        if (!(value instanceof Number)) throw invalid(field + " deve ser um número inteiro.");
+        double number = ((Number) value).doubleValue();
+        if (!Double.isFinite(number) || number != Math.rint(number)
+                || number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) {
+            throw invalid(field + " deve ser um número inteiro.");
+        }
+        return (int) number;
+    }
+
+    private static double decimal(Object value, String field) {
+        if (!(value instanceof Number)) throw invalid(field + " deve ser um número.");
+        double number = ((Number) value).doubleValue();
+        if (!Double.isFinite(number) || Math.abs(number) > 10000) {
+            throw invalid(field + " está fora do limite permitido.");
+        }
+        return number;
+    }
+
+    private static boolean bool(Object value, String field) {
+        if (!(value instanceof Boolean)) throw invalid(field + " deve ser verdadeiro ou falso.");
+        return (Boolean) value;
+    }
+
+    private static IllegalArgumentException invalid(String message) {
+        return new IllegalArgumentException(message);
+    }
+
+    private static final class JsonParser {
+        private final String source;
+        private int index;
+
+        JsonParser(String source) {
+            this.source = source == null ? "" : source;
+        }
+
+        Object parse() {
+            Object value = readValue();
+            skipWhitespace();
+            if (index != source.length()) fail("Conteúdo inesperado após o JSON.");
+            return value;
+        }
+
+        private Object readValue() {
+            skipWhitespace();
+            if (index >= source.length()) return fail("O JSON terminou inesperadamente.");
+            char character = source.charAt(index);
+            if (character == '{') return readObject();
+            if (character == '[') return readArray();
+            if (character == '"') return readString();
+            if (character == 't') return readLiteral("true", Boolean.TRUE);
+            if (character == 'f') return readLiteral("false", Boolean.FALSE);
+            if (character == 'n') return readLiteral("null", null);
+            if (character == '-' || Character.isDigit(character)) return readNumber();
+            return fail("Valor JSON inválido.");
+        }
+
+        private Map<String, Object> readObject() {
+            Map<String, Object> result = new LinkedHashMap<>();
+            index++;
+            skipWhitespace();
+            if (consume('}')) return result;
+            while (true) {
+                skipWhitespace();
+                if (index >= source.length() || source.charAt(index) != '"') {
+                    return fail("A chave do objeto precisa ser texto.");
+                }
+                String key = readString();
+                skipWhitespace();
+                require(':');
+                if (result.containsKey(key)) fail("A chave " + key + " está duplicada.");
+                result.put(key, readValue());
+                skipWhitespace();
+                if (consume('}')) return result;
+                require(',');
+            }
+        }
+
+        private List<Object> readArray() {
+            List<Object> result = new ArrayList<>();
+            index++;
+            skipWhitespace();
+            if (consume(']')) return result;
+            while (true) {
+                result.add(readValue());
+                skipWhitespace();
+                if (consume(']')) return result;
+                require(',');
+            }
+        }
+
+        private String readString() {
+            require('"');
+            StringBuilder result = new StringBuilder();
+            while (index < source.length()) {
+                char character = source.charAt(index++);
+                if (character == '"') return result.toString();
+                if (character < 0x20) return fail("O texto contém um caractere de controle inválido.");
+                if (character != '\\') {
+                    result.append(character);
+                    continue;
+                }
+                if (index >= source.length()) return fail("Sequência de escape incompleta.");
+                char escaped = source.charAt(index++);
+                switch (escaped) {
+                    case '"': result.append('"'); break;
+                    case '\\': result.append('\\'); break;
+                    case '/': result.append('/'); break;
+                    case 'b': result.append('\b'); break;
+                    case 'f': result.append('\f'); break;
+                    case 'n': result.append('\n'); break;
+                    case 'r': result.append('\r'); break;
+                    case 't': result.append('\t'); break;
+                    case 'u': result.append(readUnicodeEscape()); break;
+                    default: return fail("Sequência de escape inválida.");
+                }
+            }
+            return fail("Texto JSON sem aspas de fechamento.");
+        }
+
+        private char readUnicodeEscape() {
+            if (index + 4 > source.length()) return fail("Escape Unicode incompleto.");
+            int value = 0;
+            for (int digit = 0; digit < 4; digit++) {
+                int hex = Character.digit(source.charAt(index++), 16);
+                if (hex < 0) return fail("Escape Unicode inválido.");
+                value = value * 16 + hex;
+            }
+            return (char) value;
+        }
+
+        private Number readNumber() {
+            int start = index;
+            consume('-');
+            if (!consume('0')) {
+                if (index >= source.length() || !Character.isDigit(source.charAt(index))) {
+                    return fail("Número JSON inválido.");
+                }
+                while (index < source.length() && Character.isDigit(source.charAt(index))) index++;
+            }
+            if (consume('.')) {
+                if (index >= source.length() || !Character.isDigit(source.charAt(index))) {
+                    return fail("Número JSON inválido.");
+                }
+                while (index < source.length() && Character.isDigit(source.charAt(index))) index++;
+            }
+            if (index < source.length() && (source.charAt(index) == 'e' || source.charAt(index) == 'E')) {
+                index++;
+                if (index < source.length() && (source.charAt(index) == '+' || source.charAt(index) == '-')) index++;
+                if (index >= source.length() || !Character.isDigit(source.charAt(index))) {
+                    return fail("Expoente JSON inválido.");
+                }
+                while (index < source.length() && Character.isDigit(source.charAt(index))) index++;
+            }
+            try {
+                return Double.parseDouble(source.substring(start, index));
+            } catch (NumberFormatException exception) {
+                return fail("Número JSON inválido.");
+            }
+        }
+
+        private Object readLiteral(String literal, Object value) {
+            if (!source.startsWith(literal, index)) return fail("Valor JSON inválido.");
+            index += literal.length();
+            return value;
+        }
+
+        private boolean consume(char expected) {
+            if (index < source.length() && source.charAt(index) == expected) {
+                index++;
+                return true;
+            }
+            return false;
+        }
+
+        private void require(char expected) {
+            if (!consume(expected)) fail("Esperado '" + expected + "'.");
+        }
+
+        private void skipWhitespace() {
+            while (index < source.length() && Character.isWhitespace(source.charAt(index))) index++;
+        }
+
+        private <T> T fail(String message) {
+            throw invalid(message + " Posição " + index + ".");
+        }
+    }
+}

@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Editor simples de mapa</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #030804;
+            --panel: #071009;
+            --panel-raised: #0b180e;
+            --green: #beffc4;
+            --green-dim: #699b6e;
+            --green-bright: #62ff8b;
+            --border: #376b40;
+            --danger: #ff9a9a;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            min-width: 320px;
+            min-height: 100vh;
+            margin: 0;
+            background: radial-gradient(ellipse at top, #102416 0, var(--bg) 58%);
+            color: var(--green);
+            font: 15px/1.5 "Cascadia Mono", Consolas, monospace;
+        }
+
+        button, input, textarea { font: inherit; }
+
+        .app {
+            width: min(1200px, calc(100% - 32px));
+            margin: 0 auto;
+            padding: 28px 0 40px;
+        }
+
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 18px;
+            margin-bottom: 20px;
+        }
+
+        h1, h2, p { margin-top: 0; }
+        h1 { margin-bottom: 5px; font-size: clamp(20px, 4vw, 29px); }
+        h2 { margin-bottom: 14px; font-size: 16px; }
+        .subtitle { max-width: 680px; margin-bottom: 0; color: var(--green-dim); }
+
+        .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+
+        button {
+            min-height: 40px;
+            padding: 8px 12px;
+            border: 1px solid var(--green-dim);
+            border-radius: 5px;
+            background: var(--panel-raised);
+            color: var(--green);
+            cursor: pointer;
+            text-align: left;
+        }
+
+        button:hover {
+            border-color: var(--green-bright);
+            color: #fff;
+        }
+
+        button:focus-visible, input:focus-visible, textarea:focus-visible {
+            outline: 2px solid var(--green-bright);
+            outline-offset: 2px;
+        }
+
+        button:disabled { opacity: .5; cursor: not-allowed; }
+        .primary { border-color: var(--green-bright); }
+        .danger { border-color: #9c4a4a; color: var(--danger); }
+        .status {
+            min-height: 24px;
+            margin: 0 0 14px;
+            color: var(--green-dim);
+        }
+        .status.error { color: var(--danger); }
+
+        .workspace {
+            display: grid;
+            grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr);
+            gap: 14px;
+            align-items: start;
+        }
+
+        .panel {
+            min-width: 0;
+            padding: 16px;
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: rgb(7 16 9 / 94%);
+            box-shadow: 0 10px 28px rgb(0 0 0 / 24%);
+        }
+
+        .panel-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .room-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+            gap: 10px;
+        }
+
+        .room-card {
+            display: flex;
+            min-height: 112px;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 7px;
+            border-color: #294d30;
+            background: #06100a;
+        }
+
+        .room-card.selected {
+            border-color: var(--green-bright);
+            box-shadow: inset 0 0 0 1px var(--green-bright);
+        }
+
+        .room-id { color: var(--green-dim); font-size: 12px; }
+        .room-title { font-weight: 700; }
+        .room-preview {
+            overflow: hidden;
+            color: var(--green-dim);
+            font-size: 12px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .empty {
+            grid-column: 1 / -1;
+            padding: 28px 12px;
+            border: 1px dashed var(--border);
+            border-radius: 5px;
+            color: var(--green-dim);
+            text-align: center;
+        }
+
+        .editor-empty {
+            padding: 22px 4px;
+            color: var(--green-dim);
+        }
+
+        .field { display: grid; gap: 7px; margin-bottom: 16px; }
+        .field label { color: var(--green-dim); font-size: 13px; }
+        .field input, .field textarea {
+            width: 100%;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: #020603;
+            color: var(--green);
+            padding: 10px;
+        }
+        .field textarea {
+            min-height: 260px;
+            resize: vertical;
+            line-height: 1.6;
+        }
+        .field small { color: var(--green-dim); }
+        .editor-actions { display: flex; justify-content: flex-end; }
+        .note { margin: 14px 0 0; color: var(--green-dim); font-size: 12px; }
+
+        @media (max-width: 760px) {
+            .app { width: min(100% - 20px, 600px); padding-top: 18px; }
+            .workspace { grid-template-columns: 1fr; }
+            .toolbar { width: 100%; }
+            .toolbar > * { flex: 1 1 auto; justify-content: center; }
+        }
+    </style>
+</head>
+<body>
+    <main class="app">
+        <header>
+            <div>
+                <h1>&gt; FERRAMENTAS // EDITOR DE MAPA</h1>
+                <p class="subtitle">
+                    Crie e remova salas, edite seus títulos e escreva o texto de cada uma.
+                    O rascunho fica salvo neste navegador.
+                </p>
+            </div>
+            <nav class="toolbar" aria-label="Ações do projeto">
+                <button class="primary" id="add-room" type="button">+ NOVA SALA</button>
+                <button id="export-map" type="button">EXPORTAR JSON</button>
+                <button id="import-map" type="button">IMPORTAR JSON</button>
+                <input id="import-file" type="file" accept=".json,application/json" hidden>
+            </nav>
+        </header>
+
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+
+        <section class="workspace" aria-label="Editor do mapa">
+            <section class="panel" aria-labelledby="map-heading">
+                <div class="panel-heading">
+                    <h2 id="map-heading">&gt; SALAS DO MAPA</h2>
+                    <span id="room-count" class="room-id"></span>
+                </div>
+                <div class="room-grid" id="room-grid"></div>
+                <p class="note">
+                    Selecione um cartão para editar. A ordem dos cartões segue o número da sala.
+                </p>
+            </section>
+
+            <section class="panel" aria-labelledby="editor-heading">
+                <h2 id="editor-heading">&gt; EDITAR SALA</h2>
+                <div id="room-editor"></div>
+            </section>
+        </section>
+    </main>
+
+    <script>
+        "use strict";
+
+        const STORAGE_KEY = "changed-rpg-map-editor-v1";
+        const MAP_FORMAT = "changed-rpg-map";
+        const MAP_VERSION = 1;
+        const MAX_ROOMS = 200;
+        const MAX_TITLE_LENGTH = 80;
+        const MAX_TEXT_LENGTH = 12000;
+
+        const exampleRooms = [
+            { id: 1, title: "Sala 01 - Contenção", text: "" },
+            { id: 2, title: "Sala 02 - Laboratório circular", text: "" },
+            { id: 3, title: "Sala 03 - Laranjeira", text: "" },
+            { id: 4, title: "Sala 04 - Caixas de ferro", text: "" },
+            { id: 5, title: "Sala 05 - Corredor de látex", text: "" },
+            { id: 6, title: "Armazém", text: "" }
+        ];
+
+        const statusElement = document.getElementById("status");
+        const gridElement = document.getElementById("room-grid");
+        const editorElement = document.getElementById("room-editor");
+        const countElement = document.getElementById("room-count");
+        const addButton = document.getElementById("add-room");
+        const exportButton = document.getElementById("export-map");
+        const importButton = document.getElementById("import-map");
+        const importInput = document.getElementById("import-file");
+
+        function setStatus(message, isError) {
+            statusElement.textContent = message;
+            statusElement.classList.toggle("error", Boolean(isError));
+        }
+
+        function validateMap(data) {
+            if (!data || data.format !== MAP_FORMAT || data.version !== MAP_VERSION) {
+                throw new Error("Formato ou versão do arquivo não reconhecidos.");
+            }
+            if (!Array.isArray(data.rooms) || data.rooms.length > MAX_ROOMS) {
+                throw new Error("A lista de salas é inválida ou excede o limite de 200.");
+            }
+
+            const ids = new Set();
+            const rooms = data.rooms.map((room) => {
+                if (!room || !Number.isSafeInteger(room.id) || room.id < 1 || ids.has(room.id)) {
+                    throw new Error("Cada sala precisa ter um ID inteiro positivo e exclusivo.");
+                }
+                if (typeof room.title !== "string" || room.title.length > MAX_TITLE_LENGTH) {
+                    throw new Error("O título de cada sala deve ter até 80 caracteres.");
+                }
+                if (typeof room.text !== "string" || room.text.length > MAX_TEXT_LENGTH) {
+                    throw new Error("O texto de cada sala deve ter até 12.000 caracteres.");
+                }
+                ids.add(room.id);
+                return { id: room.id, title: room.title, text: room.text };
+            });
+
+            rooms.sort((a, b) => a.id - b.id);
+            const highestId = rooms.reduce((highest, room) => Math.max(highest, room.id), 0);
+            if (data.nextId !== undefined
+                    && (!Number.isSafeInteger(data.nextId) || data.nextId <= highestId)) {
+                throw new Error("O próximo ID precisa ser maior que todos os IDs existentes.");
+            }
+            return { rooms, nextId: data.nextId ?? highestId + 1 };
+        }
+
+        function makeWorkspace(rooms, selectedRoomId, nextId) {
+            const highestId = rooms.reduce((highest, room) => Math.max(highest, room.id), 0);
+            const hasSelection = rooms.some((room) => room.id === selectedRoomId);
+            return {
+                rooms,
+                selectedRoomId: hasSelection ? selectedRoomId : (rooms[0]?.id ?? null),
+                nextId: Number.isSafeInteger(nextId) && nextId > highestId
+                    ? nextId : highestId + 1
+            };
+        }
+
+        let workspace = makeWorkspace(exampleRooms.map((room) => ({ ...room })), 1, 7);
+        let startupWarning = "";
+
+        try {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                const validated = validateMap(parsed);
+                workspace = makeWorkspace(validated.rooms, parsed.selectedRoomId, validated.nextId);
+            }
+        } catch (error) {
+            startupWarning = "Não foi possível carregar o rascunho salvo: " + error.message;
+        }
+
+        function saveDraft() {
+            const currentRoom = workspace.rooms.find((room) => room.id === workspace.selectedRoomId);
+            const data = {
+                format: MAP_FORMAT,
+                version: MAP_VERSION,
+                nextId: workspace.nextId,
+                selectedRoomId: workspace.selectedRoomId,
+                rooms: workspace.rooms
+            };
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+                setStatus("Rascunho salvo automaticamente neste navegador."
+                    + (currentRoom ? " Sala selecionada: " + currentRoom.id + "." : ""), false);
+            } catch (error) {
+                setStatus("Não foi possível salvar automaticamente: " + error.message, true);
+            }
+        }
+
+        function makeElement(tag, className, text) {
+            const element = document.createElement(tag);
+            if (className) element.className = className;
+            if (text !== undefined) element.textContent = text;
+            return element;
+        }
+
+        function renderRoomCards() {
+            gridElement.replaceChildren();
+            countElement.textContent = workspace.rooms.length + " / " + MAX_ROOMS;
+            addButton.disabled = workspace.rooms.length >= MAX_ROOMS;
+
+            if (workspace.rooms.length === 0) {
+                const empty = makeElement("p", "empty",
+                    "O mapa ainda não tem salas. Use “NOVA SALA” para começar.");
+                gridElement.append(empty);
+                return;
+            }
+
+            for (const room of workspace.rooms) {
+                const card = makeElement("button", "room-card");
+                card.type = "button";
+                card.classList.toggle("selected", room.id === workspace.selectedRoomId);
+                card.setAttribute("aria-pressed", String(room.id === workspace.selectedRoomId));
+                card.addEventListener("click", () => {
+                    workspace.selectedRoomId = room.id;
+                    renderAll();
+                    saveDraft();
+                });
+
+                card.append(
+                    makeElement("span", "room-id", "SALA #" + room.id),
+                    makeElement("span", "room-title", room.title || "Sala sem título"),
+                    makeElement("span", "room-preview",
+                        room.text.trim().replace(/\s+/g, " ") || "Sem texto")
+                );
+                gridElement.append(card);
+            }
+        }
+
+        function renderEditor() {
+            editorElement.replaceChildren();
+            const room = workspace.rooms.find((item) => item.id === workspace.selectedRoomId);
+            if (!room) {
+                editorElement.append(makeElement("p", "editor-empty",
+                    "Selecione uma sala no mapa ou crie uma nova."));
+                return;
+            }
+
+            const idLabel = makeElement("p", "room-id", "ID permanente: " + room.id);
+            const titleField = makeElement("div", "field");
+            const titleLabel = makeElement("label", "", "Título da sala");
+            titleLabel.htmlFor = "room-title-input";
+            const titleInput = makeElement("input");
+            titleInput.id = "room-title-input";
+            titleInput.type = "text";
+            titleInput.maxLength = MAX_TITLE_LENGTH;
+            titleInput.value = room.title;
+            titleInput.addEventListener("input", () => {
+                room.title = titleInput.value;
+                renderRoomCards();
+                saveDraft();
+            });
+            titleField.append(titleLabel, titleInput);
+
+            const textField = makeElement("div", "field");
+            const textLabel = makeElement("label", "", "Texto da sala");
+            textLabel.htmlFor = "room-text-input";
+            const textArea = makeElement("textarea");
+            textArea.id = "room-text-input";
+            textArea.maxLength = MAX_TEXT_LENGTH;
+            textArea.placeholder = "Escreva aqui a descrição ou narrativa da sala...";
+            textArea.value = room.text;
+            const characterCount = makeElement("small", "", room.text.length
+                + " / " + MAX_TEXT_LENGTH + " caracteres");
+            textArea.addEventListener("input", () => {
+                room.text = textArea.value;
+                characterCount.textContent = room.text.length
+                    + " / " + MAX_TEXT_LENGTH + " caracteres";
+                renderRoomCards();
+                saveDraft();
+            });
+            textField.append(textLabel, textArea, characterCount);
+
+            const actions = makeElement("div", "editor-actions");
+            const deleteButton = makeElement("button", "danger", "APAGAR SALA");
+            deleteButton.type = "button";
+            deleteButton.addEventListener("click", () => {
+                if (!window.confirm("Apagar a sala #" + room.id + " e seu texto?")) return;
+                workspace.rooms = workspace.rooms.filter((item) => item.id !== room.id);
+                workspace.selectedRoomId = workspace.rooms[0]?.id ?? null;
+                renderAll();
+                saveDraft();
+            });
+            actions.append(deleteButton);
+
+            editorElement.append(idLabel, titleField, textField, actions);
+        }
+
+        function renderAll() {
+            renderRoomCards();
+            renderEditor();
+        }
+
+        addButton.addEventListener("click", () => {
+            if (workspace.rooms.length >= MAX_ROOMS) {
+                setStatus("O limite de 200 salas foi atingido.", true);
+                return;
+            }
+            const id = workspace.nextId++;
+            const room = { id, title: "Sala " + id, text: "" };
+            workspace.rooms.push(room);
+            workspace.selectedRoomId = room.id;
+            renderAll();
+            saveDraft();
+            document.getElementById("room-title-input")?.focus();
+        });
+
+        exportButton.addEventListener("click", () => {
+            const data = {
+                format: MAP_FORMAT,
+                version: MAP_VERSION,
+                nextId: workspace.nextId,
+                rooms: workspace.rooms
+            };
+            const blob = new Blob([JSON.stringify(data, null, 2)], {
+                type: "application/json;charset=utf-8"
+            });
+            const url = URL.createObjectURL(blob);
+            const link = makeElement("a");
+            link.href = url;
+            link.download = "mapa-rpg.json";
+            link.hidden = true;
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setStatus("JSON exportado. O jogo ainda não carrega esse arquivo automaticamente.", false);
+        });
+
+        importButton.addEventListener("click", () => importInput.click());
+        importInput.addEventListener("change", () => {
+            const file = importInput.files && importInput.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onerror = () => setStatus("Não foi possível ler o arquivo selecionado.", true);
+            reader.onload = () => {
+                try {
+                    const parsed = JSON.parse(String(reader.result));
+                    const validated = validateMap(parsed);
+                    workspace = makeWorkspace(
+                        validated.rooms, validated.rooms[0]?.id ?? null, validated.nextId);
+                    renderAll();
+                    saveDraft();
+                    setStatus("Mapa importado e salvo neste navegador.", false);
+                } catch (error) {
+                    setStatus("Importação cancelada: " + error.message, true);
+                } finally {
+                    importInput.value = "";
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        renderAll();
+        if (startupWarning) setStatus(startupWarning, true);
+        else setStatus("Mapa de exemplo carregado. Edite as salas e exporte o JSON quando quiser.", false);
+    </script>
+</body>
+</html>

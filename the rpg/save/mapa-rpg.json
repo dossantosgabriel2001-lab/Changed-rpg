@@ -1,0 +1,23 @@
+{
+  "format": "changed-rpg-map",
+  "version": 7,
+  "nextId": 8,
+  "nextButtonId": 3,
+  "rooms": [
+    {"id": 1, "title": "Sala 01 - Contenção", "text": "", "x": 0.0, "y": -15.5, "visible": true, "shape": "rectangle", "width": 12.0, "height": 11.0, "buttons": [], "campaignButtons": []},
+    {"id": 2, "title": "Sala 02 - Laboratório circular", "text": "", "x": 0.0, "y": 0.0, "visible": true, "shape": "octagon", "width": 12.0, "height": 10.0, "buttons": [{"id": 2, "label": "IR PARA A 6° SALA", "action": "move", "text": "", "targetRoom": 7, "itemName": "", "itemQuantity": 1, "inventoryOperation": "add", "enemy": "white_goo", "skill": "Percepção", "difficulty": 10, "failureText": "", "maxUses": 0}], "campaignButtons": []},
+    {"id": 3, "title": "Sala 03 - Laranjeira", "text": "", "x": 21.0, "y": 0.5, "visible": true, "shape": "rectangle", "width": 20.0, "height": 19.0, "buttons": [], "campaignButtons": []},
+    {"id": 4, "title": "Sala 04 - Caixas de ferro", "text": "", "x": -15.5, "y": 0.5, "visible": true, "shape": "rectangle", "width": 11.0, "height": 7.0, "buttons": [], "campaignButtons": []},
+    {"id": 5, "title": "Sala 05 - Corredor de látex", "text": "", "x": -40.0, "y": 0.0, "visible": true, "shape": "rectangle", "width": 26.0, "height": 12.0, "buttons": [], "campaignButtons": []},
+    {"id": 6, "title": "Armazém", "text": "", "x": -40.0, "y": 14.0, "visible": true, "shape": "rectangle", "width": 10.0, "height": 12.0, "buttons": [], "campaignButtons": []},
+    {"id": 7, "title": "Sala 06 - Contenção", "text": "", "x": 0.0, "y": 16.5, "visible": true, "shape": "rectangle", "width": 12.0, "height": 11.0, "buttons": [{"id": 1, "label": "IR PARA A 2° SALA", "action": "move", "text": "", "targetRoom": 2, "itemName": "", "itemQuantity": 1, "inventoryOperation": "add", "enemy": "white_goo", "skill": "Percepção", "difficulty": 10, "failureText": "", "maxUses": 0}], "campaignButtons": []}
+  ],
+  "connections": [
+    {"from": 1, "to": 2, "corridorWidth": 2.8},
+    {"from": 2, "to": 3, "corridorWidth": 2.8},
+    {"from": 2, "to": 4, "corridorWidth": 2.8},
+    {"from": 4, "to": 5, "corridorWidth": 2.8},
+    {"from": 5, "to": 6, "corridorWidth": 2.8},
+    {"from": 2, "to": 7, "corridorWidth": 2.8}
+  ]
+}

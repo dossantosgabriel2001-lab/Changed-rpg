@@ -101,6 +101,10 @@ public final class CharacterSave {
         return slotDirectory(activeSlot);
     }
 
+    public static Path getRootSaveDirectory() {
+        return SAVE_DIRECTORY;
+    }
+
     public static Path getSessionPath() {
         return sessionFile();
     }

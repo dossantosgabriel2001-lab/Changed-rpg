@@ -1,0 +1,22 @@
+{
+  "format": "changed-rpg-map",
+  "version": 3,
+  "nextId": 8,
+  "rooms": [
+    {"id": 1, "title": "Sala 01 - Contenção", "text": "", "x": 0.0, "y": -16.0, "visible": true, "shape": "rectangle", "width": 12.0, "height": 11.0},
+    {"id": 2, "title": "Sala 02 - Laboratório circular", "text": "", "x": 0.0, "y": 0.0, "visible": true, "shape": "octagon", "width": 12.0, "height": 10.0},
+    {"id": 3, "title": "Sala 03 - Laranjeira", "text": "", "x": 21.0, "y": 0.0, "visible": true, "shape": "rectangle", "width": 20.0, "height": 19.0},
+    {"id": 4, "title": "Sala 04 - Caixas de ferro", "text": "", "x": -16.0, "y": 0.0, "visible": true, "shape": "rectangle", "width": 11.0, "height": 7.0},
+    {"id": 5, "title": "Sala 05 - Corredor de látex", "text": "", "x": -40.0, "y": 0.0, "visible": true, "shape": "rectangle", "width": 26.0, "height": 12.0},
+    {"id": 6, "title": "Armazém", "text": "", "x": -40.0, "y": 14.0, "visible": true, "shape": "rectangle", "width": 10.0, "height": 12.0},
+    {"id": 7, "title": "Nova sala 7", "text": "", "x": 0.0, "y": 14.6, "visible": true, "shape": "rectangle", "width": 12.0, "height": 10.0}
+  ],
+  "connections": [
+    {"from": 1, "to": 2},
+    {"from": 2, "to": 3},
+    {"from": 2, "to": 4},
+    {"from": 4, "to": 5},
+    {"from": 5, "to": 6},
+    {"from": 2, "to": 7}
+  ]
+}
