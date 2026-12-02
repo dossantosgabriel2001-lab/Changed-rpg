@@ -87,6 +87,7 @@ public final class RpgScreen extends JPanel {
     private final Map<String, Integer> permanentSkillBonuses = new LinkedHashMap<>();
     private final Map<String, Integer> permanentStatBonuses = new LinkedHashMap<>();
     private final Map<Integer, Integer> customButtonUses = new LinkedHashMap<>();
+    private Map<Integer, MapButtonVisibilityRules.Rule> mapButtonVisibilityRules = Map.of();
     private final Set<Integer> visitedCustomRooms = new LinkedHashSet<>();
     /** Energia exata de cada frasco; valores são consumidos na ordem em que foram preparados. */
     private final Map<String, List<Integer>> orangeJuiceRecoveryValues = new LinkedHashMap<>();
@@ -407,6 +408,7 @@ public final class RpgScreen extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(14, 16, 16, 16));
         add(createHeader(), BorderLayout.NORTH);
         add(createMainColumns(), BorderLayout.CENTER);
+        mapButtonVisibilityRules = MapButtonVisibilityRules.load(MapLayout.findGameMapFile());
 
         boolean restored = restoreSession(savedSession);
         updateSituationDisplay();
@@ -3076,6 +3078,14 @@ public final class RpgScreen extends JPanel {
         for (MapLayout.RoomButton button : current.buttons) {
             int used = customButtonUses.getOrDefault(button.id, 0);
             int maxUses = mapButtonMaxUses(button);
+            MapButtonVisibilityRules.Rule visibilityRule = mapButtonVisibilityRules.get(button.id);
+            if (visibilityRule != null) {
+                if (visibilityRule.hideWhenUsedUp && maxUses > 0 && used >= maxUses) continue;
+                if (visibilityRule.visibleAfterButtonId > 0
+                        && customButtonUses.getOrDefault(visibilityRule.visibleAfterButtonId, 0) < 1) continue;
+            }
+            if (isOrangeJuiceContainerPickup(button)
+                    && !unlockedIdeaCrafts.contains("Suco de laranja")) continue;
             int energyCost = mapButtonEnergyCost(button, used);
             String unavailableReason = mapButtonUnavailableReason(button, used);
             boolean requiredItemFailure = isMapButtonBlockedOnlyByRequiredItem(button, used);
@@ -3090,6 +3100,13 @@ public final class RpgScreen extends JPanel {
                             ? button.failureText : unavailableReason;
             addActionOption(label, available, tooltip, () -> performRoomButton(button));
         }
+    }
+
+    private boolean isOrangeJuiceContainerPickup(MapLayout.RoomButton button) {
+        return button != null
+                && button.action == MapLayout.ButtonAction.INVENTORY
+                && button.inventoryOperation == MapLayout.InventoryOperation.ADD
+                && "Recipiente".equalsIgnoreCase(button.itemName);
     }
 
     private String mapButtonUnavailableReason(MapLayout.RoomButton button, int used) {
@@ -3375,24 +3392,43 @@ public final class RpgScreen extends JPanel {
             showMapActionError(button, "A tabela de loot configurada não existe mais.");
             return;
         }
-        int score = 0;
-        String testResult = "";
-        boolean success = true;
-        if (!table.testSkillName.isBlank()) {
-            int die = rollDie(20);
-            int bonus = getSkillValue(table.testSkillName);
-            score = die + bonus;
-            score = maybeUsePersistentReroll(20, bonus, table.testDifficulty, score, button.label);
-            success = score >= table.testDifficulty;
-            testResult = "Teste de " + table.testSkillName + ": 1d20 (" + die + ") + "
-                    + formatSigned(bonus) + " = " + score + " (dificuldade "
-                    + table.testDifficulty + ").";
+
+        int die = rollDie(20);
+        int luck = getStatModifier("Sorte");
+        int perception = getSkillValue("Percepção");
+        int configuredSkillBonus = table.testSkillName.isBlank()
+                || "Percepção".equalsIgnoreCase(table.testSkillName)
+                ? 0 : getSkillValue(table.testSkillName);
+        int totalModifier = luck + perception + configuredSkillBonus;
+        int score = die + totalModifier;
+        boolean hasSkillTest = !table.testSkillName.isBlank();
+        boolean success = !hasSkillTest || score >= table.testDifficulty;
+        if (hasSkillTest && !success) {
+            int rerolled = maybeUsePersistentReroll(20, totalModifier,
+                    table.testDifficulty, score, button.label);
+            if (rerolled != score) {
+                score = rerolled;
+                die = score - totalModifier;
+                success = score >= table.testDifficulty;
+            }
         }
+        StringBuilder test = new StringBuilder("Teste de loot: 1d20 (").append(die)
+                .append(") + Sorte (").append(formatSigned(luck))
+                .append(") + Percepção (").append(perception).append(")");
+        if (configuredSkillBonus != 0) {
+            test.append(" + ").append(table.testSkillName).append(" (")
+                    .append(formatSigned(configuredSkillBonus)).append(")");
+        }
+        test.append(" = ").append(score);
+        if (hasSkillTest) test.append(" (dificuldade ").append(table.testDifficulty).append(")");
+        test.append(".");
+        String testResult = test.toString();
+
         consumeRoomButtonUse(button);
         if (!success) {
             String failure = button.failureText.isBlank()
                     ? "Você não conseguiu abrir a caixa." : button.failureText;
-            if (!testResult.isEmpty()) failure += "\n\n" + testResult;
+            failure += "\n\n" + testResult;
             setStory("LOOT // FALHA — " + button.label, failure);
             addEvent("LOOT // " + button.label + " falhou. " + testResult);
             rebuildRoomOptions();
@@ -3403,7 +3439,7 @@ public final class RpgScreen extends JPanel {
                 Collections.emptySet(), "caixa personalizada: " + table.name);
         StringBuilder result = new StringBuilder();
         if (!button.text.isBlank()) result.append(button.text).append("\n\n");
-        if (!testResult.isEmpty()) result.append(testResult).append("\n\n");
+        result.append(testResult).append("\n\n");
         if (found.isEmpty()) {
             result.append("A caixa estava vazia ou não tinha itens disponíveis nesta raridade.");
         } else {
@@ -3417,7 +3453,7 @@ public final class RpgScreen extends JPanel {
         setStory("LOOT // " + button.label, result.toString());
         addEvent("LOOT // " + button.label + ": "
                 + (found.isEmpty() ? "nenhum item" : found.size() + " item(ns) encontrado(s)")
-                + (testResult.isEmpty() ? "." : ". " + testResult));
+                + ". " + testResult);
         applyMapButtonEffects(button);
         rebuildRoomOptions();
     }
@@ -3439,7 +3475,59 @@ public final class RpgScreen extends JPanel {
         if (excludedItemNames != null) {
             candidates.removeIf(entry -> excludedItemNames.contains(entry.itemName));
         }
-        return drawWeightedLoot(table, candidates, count);
+        List<MapLayout.LootEntry> result = drawWeightedLoot(table, candidates, count);
+        boolean hasRareOrBetter = result.stream().anyMatch(entry ->
+                entry.rarity == MapLayout.LootRarity.RARE
+                || entry.rarity == MapLayout.LootRarity.VERY_RARE
+                || entry.rarity == MapLayout.LootRarity.LEGENDARY);
+        if (score >= 20 && count > 0 && !hasRareOrBetter) {
+            MapLayout.LootRarity guaranteedRarity = highestEligibleRareLootRarity(
+                    table, score, excludedItemNames);
+            if (guaranteedRarity != null) {
+                List<MapLayout.LootEntry> guaranteed = new ArrayList<>();
+                for (MapLayout.LootEntry entry : table.entries) {
+                    if (entry.rarity == guaranteedRarity
+                            && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName))) {
+                        guaranteed.add(entry);
+                    }
+                }
+                if (!guaranteed.isEmpty()) {
+                    if (!result.isEmpty()) result.remove(result.size() - 1);
+                    result.addAll(drawWeightedLoot(table, guaranteed, 1));
+                    addEvent("LOOT // Resultado alto (" + score + "): garantia de pelo menos um item "
+                            + guaranteedRarity.toString().toLowerCase() + ".");
+                }
+            }
+        }
+        return result;
+    }
+
+    private MapLayout.LootRarity highestEligibleRareLootRarity(MapLayout.LootTable table,
+            int score, Set<String> excludedItemNames) {
+        MapLayout.LootRarity[] rarities = {
+            MapLayout.LootRarity.LEGENDARY, MapLayout.LootRarity.VERY_RARE,
+            MapLayout.LootRarity.RARE
+        };
+        int[] minimumScores = {
+            table.legendaryMinScore, table.veryRareMinScore, table.rareMinScore
+        };
+        for (int index = 0; index < rarities.length; index++) {
+            final MapLayout.LootRarity rarity = rarities[index];
+            if (score < minimumScores[index]) continue;
+            boolean available = table.entries.stream().anyMatch(entry -> entry.rarity == rarity
+                    && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName)));
+            if (available) return rarity;
+        }
+        // Um 20 no teste deve garantir pelo menos RARO, mesmo quando a tabela
+        // configurou um limiar acima disso para a chance aleatória.
+        for (MapLayout.LootRarity rarity : new MapLayout.LootRarity[] {
+                MapLayout.LootRarity.RARE, MapLayout.LootRarity.VERY_RARE,
+                MapLayout.LootRarity.LEGENDARY}) {
+            boolean available = table.entries.stream().anyMatch(entry -> entry.rarity == rarity
+                    && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName)));
+            if (available) return rarity;
+        }
+        return null;
     }
 
     private void addLootRarityCandidates(MapLayout.LootTable table,
@@ -4669,8 +4757,8 @@ public final class RpgScreen extends JPanel {
         int total = die + luck + perception;
         int lootDraws = Math.min(table.maxItems,
                 total <= 5 ? 1 : total <= 9 ? 2 : total <= 13 ? 3 : total <= 17 ? 4 : 5);
-        List<MapLayout.LootEntry> foundEntries =
-                drawWeightedLoot(table, table.entries, lootDraws);
+        List<MapLayout.LootEntry> foundEntries = chooseLootItems(table, total, lootDraws,
+                Collections.emptySet(), "caixas de ferro da sala 04");
 
         StringBuilder result = new StringBuilder(intro)
                 .append("\n\nTeste de loot: **1d20 (").append(die).append(") + Sorte (")
@@ -4711,17 +4799,22 @@ public final class RpgScreen extends JPanel {
         rebuildRoomOptions();
     }
 
-    /** Teste de deslocamento da sala 05. Retorna a narrativa quando o movimento prossegue. */
+    /**
+     * Teste de deslocamento pelo corredor da sala 05.
+     * A sala 06 (armazém) é segura e não deve gerar rolagem de movimento.
+     * Em caso de falha, as penalidades são aplicadas, mas a ação solicitada continua.
+     */
     private String room5MovementTest(String actionName) {
-        if (gameOver || (currentRoom != 5 && currentRoom != 6)) return null;
+        if (gameOver) return null;
+        if (currentRoom == 6) return "";
+        if (currentRoom != 5) return null;
         room5ActionTaken = true;
         int die = rollDie(20);
         int dexterity = getStatModifier("Destreza");
         int acrobatics = getSkillValue("Acrobacia");
         int stealth = getSkillValue("Furtividade");
         int total = die + dexterity + acrobatics + stealth;
-        MapLayout.LootTable movementTable = mapLayout().lootTable(
-                currentRoom == 6 ? "warehouse_crates" : "room5_small_crates");
+        MapLayout.LootTable movementTable = mapLayout().lootTable("room5_small_crates");
         int dangerThreshold = movementTable.testDifficulty > 0
                 ? movementTable.testDifficulty : 8;
         int safeThreshold = movementTable.alternateTestDifficulty > 0
@@ -4748,10 +4841,9 @@ public final class RpgScreen extends JPanel {
                 triggerEnergyGameOver();
                 return null;
             }
-            setStory("SALA 05 // POÇA DE LÁTEX", result);
-            pendingStoryAction = this::rebuildRoomOptions;
-            rebuildRoomOptions();
-            return null;
+            // Falhar no teste não cancela a ação: o chamador continua e executa
+            // a busca, desmontagem, deslocamento ou outra ação solicitada.
+            return result;
         }
 
         if (total <= safeThreshold) {
@@ -4825,7 +4917,18 @@ public final class RpgScreen extends JPanel {
             addEvent("INVENTÁRIO // Computador de laboratório levado para a base. Ainda não possui função.");
         } else {
             room5ComputerBroken = true;
-            setStory("SALA 05 // COMPUTADOR DESTRUÍDO", movement + test + "\n\nVocê retira o computador da tomada e o coloca em seus braços, e começa a levar ele até sua base, só que por azar você acaba desequilibrando e derrubando ele no chão, o quebrando completamente... você reza para que tenha outra oportunidade dessas no futuro");
+            String brokenComputerNarrative = "Você retira o computador da tomada e o coloca em seus braços, e começa a levar ele até sua base, só que por azar você acaba desequilibrando e derrubando ele no chão, o quebrando completamente... você reza para que tenha outra oportunidade dessas no futuro";
+            if (isEngineer()) {
+                // O Engenheiro consegue trazer o equipamento avariado até a base
+                // e pode usar a ação exclusiva de consertá-lo.
+                baseUnlocked = true;
+                currentRoom = 1;
+                brokenComputerNarrative += "\n\nMesmo danificado, você consegue levar o computador até sua base. Como Engenheiro, talvez consiga consertá-lo.";
+                setStory("BASE // COMPUTADOR QUEBRADO", movement + test + "\n\n" + brokenComputerNarrative);
+                addEvent("LOCAL // O Engenheiro voltou à base levando o computador quebrado; agora pode tentar consertá-lo.");
+            } else {
+                setStory("SALA 05 // COMPUTADOR DESTRUÍDO", movement + test + "\n\n" + brokenComputerNarrative);
+            }
             addEvent("COMPUTADOR // O computador foi derrubado e destruído durante o transporte.");
         }
         rebuildRoomOptions();
@@ -6621,7 +6724,7 @@ public final class RpgScreen extends JPanel {
             firstMonthMessage = "Você se levanta, já faz um mês que você está aqui?... mas que merda, você sente como se cada dia sua vida estive-se em um perigo diferente, mas ao menos você está vivo, se isso realmente importa a esse nível do campeonato...";
             addEvent("TEMPO // Um mês se passou desde o início da campanha. Os encontros na sala circular podem se tornar mais perigosos.");
         }
-        if (firstWeekWakeMessageShown && progressionDay > 8) {
+        if (progressionDay >= 8) {
             boolean knightCanReappear = knightDefeated && progressionDay >= 21
                     && !knightEncounterStarted && !secondRoomRandomKnightPending
                     && currentDay - lastKnightRandomEncounterDay >= 3;
@@ -6644,11 +6747,15 @@ public final class RpgScreen extends JPanel {
             // Depois da vitória, a gosma continua podendo aparecer mesmo durante
             // o intervalo de 3 dias do Knight.
             if (!knightScheduled && !secondRoomRandomGooPending) {
-                int gooChance = 10;
+                boolean weeklyProgressionMilestone = (progressionDay - 8) % 7 == 0;
+                int gooChance = weeklyProgressionMilestone ? 100 : 10;
                 if (rollPercentage(gooChance,
-                        "chance de encontrar uma gosma na sala 02 ao acordar")) {
+                        weeklyProgressionMilestone
+                                ? "evento semanal garantido de progressão: gosma na sala 02"
+                                : "chance de encontrar uma gosma na sala 02 ao acordar")) {
                     secondRoomRandomGooPending = true;
-                    addEvent("ENCONTRO // Uma gosma começou a investigar a sala circular. Ela aguardará sua próxima entrada na sala 02.");
+                    addEvent("ENCONTRO // Uma gosma começou a investigar a sala circular. Ela aguardará sua próxima entrada na sala 02."
+                            + (weeklyProgressionMilestone ? " Evento semanal de progressão: garantido." : ""));
                 }
             }
         }
@@ -7232,7 +7339,8 @@ public final class RpgScreen extends JPanel {
                     + damageAfterWeakness + " → **" + damage + "**.");
         }
         addDamageCalculationEvent(dieSides, damageRoll, strengthValue, strengthBonus,
-                damageBeforeWeakness, damageAfterWeakness, weaponFlatBonus);
+                damageBeforeWeakness, damageAfterWeakness, weaponFlatBonus,
+                weaponFlatBonus == 0 ? "" : "bônus da chave de fenda");
         gooEnemyHp = Math.max(0, gooEnemyHp - damage);
         if (gooAttached) {
             gooDamageSinceAttachment += damage;
@@ -7286,12 +7394,20 @@ public final class RpgScreen extends JPanel {
     private void addDamageCalculationEvent(int dieSides, int adjustedDieResult,
             int strengthValue, int strengthBonus, int beforeWeakness, int finalDamage) {
         addDamageCalculationEvent(dieSides, adjustedDieResult, strengthValue,
-                strengthBonus, beforeWeakness, finalDamage, 0);
+                strengthBonus, beforeWeakness, finalDamage, 0, "");
     }
 
     private void addDamageCalculationEvent(int dieSides, int adjustedDieResult,
             int strengthValue, int strengthBonus, int beforeWeakness, int finalDamage,
             int flatBonus) {
+        addDamageCalculationEvent(dieSides, adjustedDieResult, strengthValue,
+                strengthBonus, beforeWeakness, finalDamage, flatBonus,
+                flatBonus == 0 ? "" : "bônus fixo");
+    }
+
+    private void addDamageCalculationEvent(int dieSides, int adjustedDieResult,
+            int strengthValue, int strengthBonus, int beforeWeakness, int finalDamage,
+            int flatBonus, String flatBonusLabel) {
         StringBuilder calculation = new StringBuilder();
         calculation.append("DANO // 1d").append(dieSides);
         if (hasTrauma("Condenado")) {
@@ -7303,7 +7419,9 @@ public final class RpgScreen extends JPanel {
         calculation.append(" + Força (").append(strengthValue).append(" - 3 = ")
                 .append(formatSigned(strengthBonus)).append(")");
         if (flatBonus != 0) {
-            calculation.append(" + bônus de Super Chute (").append(formatSigned(flatBonus)).append(")");
+            calculation.append(" + ").append(flatBonusLabel == null || flatBonusLabel.isBlank()
+                    ? "bônus fixo" : flatBonusLabel)
+                    .append(" (").append(formatSigned(flatBonus)).append(")");
         }
         calculation.append(" = ").append(beforeWeakness);
         if (hasTrauma("Fraqueza")) {
@@ -7397,7 +7515,7 @@ public final class RpgScreen extends JPanel {
                     + damageAfterWeakness + " → **" + damage + "**.");
         }
         addDamageCalculationEvent(8, die, strengthValue, bonus,
-                damageBeforeWeakness, damageAfterWeakness, superKickBonus);
+                damageBeforeWeakness, damageAfterWeakness, superKickBonus, "bônus de Super Chute");
         gooEnemyHp = Math.max(0, gooEnemyHp - damage);
         if (gooAttached) {
             gooDamageSinceAttachment += damage;
@@ -8455,8 +8573,12 @@ public final class RpgScreen extends JPanel {
 
         int chargeBonus = knightChargeBonus;
         boolean intelligenceAForcesGrab = chargeBonus > 0;
+        boolean infectionFocus = currentHp * 2L < getMaxHp();
         int move = intelligenceAForcesGrab ? 2 : RANDOM.nextInt(5) + 1;
-        if (intelligenceAForcesGrab) {
+        if (infectionFocus) {
+            move = chargeBonus > 0 || RANDOM.nextBoolean() ? 2 : 4;
+            addEvent("KNIGHT LATEX // O jogador está abaixo de 50% de HP; a criatura prioriza agarrar ou lançar látex para infectar, evitando ataques físicos.");
+        } else if (intelligenceAForcesGrab) {
             addEvent("KNIGHT LATEX // INTELIGÊNCIA A: após preparar o avanço, escolheu AGARRAR para aproveitar o bônus.");
         }
         int woundBonus = getKnightWoundDiceBonus();
@@ -8511,15 +8633,14 @@ public final class RpgScreen extends JPanel {
                 break;
             }
             case 3: {
-                int die = rollDieWithoutCondenado(6, "dano do ataque do Knight Latex");
-                int damage = die + 1 + totalDiceBonus;
+                int die = rollDieWithoutCondenado(4, "dano do ataque físico do Knight Latex");
+                int damage = die;
                 if (defendingThisTurn) damage = (int) Math.ceil(damage / 2.0);
                 lastEnemyNarrative = "A criatura usa suas garras e ataca você, tentando o derrubar. Você recebe **" + damage + " de dano**.";
                 setStory("KNIGHT LATEX // ARRANHAR", lastEnemyNarrative);
-                addEvent("KNIGHT LATEX // Arranhar: 1d6 (" + die + ") + 1"
-                        + (chargeBonus > 0 ? " + Cavalar (" + chargeBonus + ")" : "")
-                        + (woundBonus > 0 ? " + Ferimentos (" + woundBonus + ")" : "")
-                        + (defendingThisTurn ? ", reduzido pela defesa" : "") + " = **" + damage + " de dano**.");
+                addEvent("KNIGHT LATEX // Arranhar: 1d4 (" + die + ")"
+                        + (defendingThisTurn ? ", reduzido pela defesa" : "")
+                        + " = **" + damage + " de dano**. Bônus de ferimentos não aumenta mais o dano físico.");
                 receivePhysicalDamage(damage);
                 break;
             }

@@ -1059,7 +1059,7 @@ public class App {
                     + "recebem -1. Permite escolher uma segunda característica.";
         }
         if ("Atrasado".equals(choice)) {
-            return "A partir do dia 14, os eventos de progressão avançam como se 2 semanas extras tivessem se passado. Reduz a energia máxima em 3.";
+            return "A partir do dia 14, os eventos de progressão avançam como se 2 semanas extras tivessem se passado.";
         }
         return "Selecione um trauma.";
     }
@@ -1596,8 +1596,7 @@ public class App {
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
 
         int hp = 4 + resistance * 2 + hpBonus;
-        int traumaEnergyPenalty = "Atrasado".equals(traumaSelector.getSelectedItem()) ? 3 : 0;
-        int energy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus - traumaEnergyPenalty);
+        int energy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus);
         int maxInfection = 100 + selfControl * 5 + resistance * 2;
         // Os cartões têm dimensões fixas. Aumentar HP, energia ou infecção
         // altera apenas os números exibidos, nunca reduz ou expande a interface.
@@ -1692,8 +1691,7 @@ public class App {
         String selectedTrauma = (String) traumaSelector.getSelectedItem();
 
         int calculatedMaxHp = 4 + resistance * 2 + hpBonus;
-        int traumaEnergyPenalty = "Atrasado".equals(selectedTrauma) ? 3 : 0;
-        int calculatedMaxEnergy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus - traumaEnergyPenalty);
+        int calculatedMaxEnergy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus);
         int calculatedMaxInfection = 100 + selfControl * 5 + resistance * 2;
 
         int[] displayedSkillValues = new int[SKILLS.length];
