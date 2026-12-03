@@ -97,11 +97,14 @@ public final class RpgScreen extends JPanel {
     private Map<Integer, MapButtonVisibilityRules.Rule> mapButtonVisibilityRules = Map.of();
     private Map<Integer, MapButtonTradeRules.TradeRule> mapButtonTradeRules = Map.of();
     private Map<Integer, MapReputationRules.ButtonRule> mapButtonReputationRules = Map.of();
+    /** Testes de atributo opcionais executados antes de qualquer ação de botão. */
+    private Map<Integer, MapButtonStatusCheckRules.Rule> mapButtonStatusCheckRules = Map.of();
     /** Reputação individual de cada NPC/inimigo personalizado, identificada pelo ID do perfil. */
     private final Map<String, Integer> mapEnemyReputations = new LinkedHashMap<>();
     private Map<String, Map<Integer, Integer>> mapEnemyNextAbilityRules = Map.of();
     private Map<String, Map<Integer, Boolean>> mapEnemyDefendibleRules = Map.of();
     private Map<String, Map<Integer, MapEnemyAbilityRules.AbilityConfig>> mapEnemyAbilityConfigs = Map.of();
+    private Map<String, Integer> mapEnemyPaperAirplaneMinReputations = Map.of();
     private Map<String, String> mapEnemyVictoryDialogues = Map.of();
     private Map<String, MapEnemyAbilityRules.ConversationConfig> mapEnemyConversationConfigs = Map.of();
     /** Requisitos dos botões ligados à derrota de perfis de inimigos personalizados. */
@@ -194,6 +197,12 @@ public final class RpgScreen extends JPanel {
     private boolean secondRoomRandomGooPending;
     private boolean secondRoomRandomKnightPending;
     private int lastKnightRandomEncounterDay = -100;
+    /** Próximo dia em que a gosma de evento pode ser agendada após uma derrota. */
+    private int nextProgressionGooEncounterDay;
+    /** Próximo dia em que o Knight de evento pode ser agendado após uma derrota. */
+    private int nextProgressionKnightEncounterDay;
+    /** Distingue o Knight de evento do Knight da progressão principal. */
+    private boolean progressionKnightEncounterActive;
     private boolean room5Visited;
     private boolean room5WarehouseVisited;
     private boolean room5SmallCratesSearched;
@@ -456,9 +465,11 @@ public final class RpgScreen extends JPanel {
         mapButtonVisibilityRules = MapButtonVisibilityRules.load(MapLayout.findGameMapFile());
         mapButtonTradeRules = MapButtonTradeRules.load(MapLayout.findGameMapFile());
         mapButtonReputationRules = MapReputationRules.loadButtonRules(MapLayout.findGameMapFile());
+        mapButtonStatusCheckRules = MapButtonStatusCheckRules.load(MapLayout.findGameMapFile());
         mapEnemyNextAbilityRules = MapEnemyAbilityRules.load(MapLayout.findGameMapFile());
         mapEnemyDefendibleRules = MapEnemyAbilityRules.loadDefendibleRules(MapLayout.findGameMapFile());
         mapEnemyAbilityConfigs = MapEnemyAbilityRules.loadAbilityConfigs(MapLayout.findGameMapFile());
+        mapEnemyPaperAirplaneMinReputations = loadMapEnemyPaperAirplaneMinReputations();
         mapEnemyVictoryDialogues = MapEnemyAbilityRules.loadVictoryDialogues(
                 MapLayout.findGameMapFile());
         mapEnemyConversationConfigs = MapEnemyAbilityRules.loadConversationConfigs(
@@ -597,6 +608,7 @@ public final class RpgScreen extends JPanel {
                 "touchedGoo", "inCombat", "enemyTurnPending", "gameOver", "gooEnemyDefeated",
                 "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
                 "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
+                "progressionKnightEncounterActive",
                 "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
                 "room5ComputerCollected", "room5ComputerBroken", "room5BackupComputerFound",
                 "room5BackupComputerAttempted",
@@ -640,7 +652,8 @@ public final class RpgScreen extends JPanel {
                 "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses",
                 "autocontrolTrainingProgress",
                 "robotAttackModuleLevel", "robotDisinfectionModuleLevel", "robotLatexStorageLevel",
-                "robotStoredLatex", "robotTurnCount", "lastKnightRandomEncounterDay"
+                "robotStoredLatex", "robotTurnCount", "lastKnightRandomEncounterDay",
+                "nextProgressionGooEncounterDay", "nextProgressionKnightEncounterDay"
         };
         for (String field : integerFields) {
             try {
@@ -854,6 +867,7 @@ public final class RpgScreen extends JPanel {
                 "touchedGoo", "inCombat", "enemyTurnPending", "gameOver", "gooEnemyDefeated",
                 "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
                 "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
+                "progressionKnightEncounterActive",
                 "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
                 "room5ComputerCollected", "room5ComputerBroken", "room5BackupComputerFound",
                 "room5BackupComputerAttempted",
@@ -898,7 +912,8 @@ public final class RpgScreen extends JPanel {
                 "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses",
                 "autocontrolTrainingProgress",
                 "robotAttackModuleLevel", "robotDisinfectionModuleLevel", "robotLatexStorageLevel",
-                "robotStoredLatex", "robotTurnCount", "lastKnightRandomEncounterDay"
+                "robotStoredLatex", "robotTurnCount", "lastKnightRandomEncounterDay",
+                "nextProgressionGooEncounterDay", "nextProgressionKnightEncounterDay"
         };
         for (String field : integerFields) {
             try {
@@ -3150,6 +3165,19 @@ public final class RpgScreen extends JPanel {
         dialog.dispose();
         removeItem("Avião de papel", 1);
         String opening = "Você pega o seu avião de papel e taca para o outro lado da sala, tentando distrair a criatura";
+        int requiredReputation = getCurrentEnemyPaperAirplaneMinReputation();
+        int currentReputation = getMapEnemyReputation(activeEnemyProfileId);
+        if (!hasPaperAirplaneReputation(currentReputation, requiredReputation)) {
+            String blocked = "A criatura não confia o suficiente em você para se distrair com o avião de papel. "
+                    + "Reputação necessária: **" + requiredReputation + "**; reputação atual: **"
+                    + currentReputation + "**.";
+            setStory("COMBATE // AVIÃO DE PAPEL", opening + "\n\n" + blocked);
+            addEvent("COMBATE // O Avião de papel não funcionou por falta de reputação ("
+                    + currentReputation + "/" + requiredReputation + "). O item foi consumido.");
+            lastDamageSummary = "A criatura não se distraiu: reputação insuficiente para o Avião de papel.";
+            finishPlayerTurn();
+            return;
+        }
         int die = rollDie(20);
         int precision = getSkillValue("Pontaria");
         int penalty = isKnightCombat() && knightPrecisionAgilityPenalty ? 1 : 0;
@@ -3785,6 +3813,49 @@ public final class RpgScreen extends JPanel {
         return table.energyCost;
     }
 
+    /**
+     * Executa o teste de atributo configurado para o botão, independentemente
+     * do tipo de ação. Retorna false quando a falha cancela a ação.
+     */
+    private boolean performMapButtonStatusCheck(MapLayout.RoomButton button) {
+        MapButtonStatusCheckRules.Rule rule = MapButtonStatusCheckRules.get(
+                mapButtonStatusCheckRules, button.id);
+        if (!rule.enabled) return true;
+
+        String statusName = MapButtonStatusCheckRules.validStat(rule.statusName);
+        int die = rollDie(20); // Já aplica a penalidade de Condenado, quando existir.
+        int statusModifier = getStatModifier(statusName);
+        int total = die + statusModifier;
+        total = maybeUsePersistentReroll(20, statusModifier, rule.difficulty, total,
+                "teste de " + statusName + " para " + button.label);
+        boolean success = total >= rule.difficulty;
+        String result = "Teste de " + statusName + ": " + lastRollSummary
+                + " + modificador (" + formatSigned(statusModifier) + ") = " + total
+                + " (CD " + rule.difficulty + "). "
+                + (success ? "SUCESSO." : "FALHA.");
+        if (success) {
+            addEvent("TESTE DE STATUS // Botão " + button.label + ": " + result);
+            return true;
+        }
+
+        if (rule.consumeUseOnFailure) {
+            consumeRoomButtonUse(button);
+        }
+        String failureMessage = button.failureText == null || button.failureText.isBlank()
+                ? "Você não conseguiu passar no teste de " + statusName
+                        + ". A ação foi cancelada."
+                : button.failureText;
+        setStory("TESTE DE STATUS // FALHA — " + button.label,
+                failureMessage + "\n\n" + result
+                + (rule.consumeUseOnFailure
+                        ? "\nO uso do botão foi consumido."
+                        : "\nO uso do botão foi preservado."));
+        addEvent("TESTE DE STATUS // Botão " + button.label + " falhou: " + result
+                + (rule.consumeUseOnFailure ? " Uso consumido." : " Uso preservado."));
+        rebuildRoomOptions();
+        return false;
+    }
+
     private void performRoomButton(MapLayout.RoomButton button) {
         if (button == null || mapLayout().room(currentRoom) == null
                 || !mapLayout().room(currentRoom).buttons.contains(button))
@@ -3797,6 +3868,11 @@ public final class RpgScreen extends JPanel {
                             ? button.failureText
                             : unavailableReason;
             showMapActionError(button, message);
+            return;
+        }
+        // O teste é resolvido antes de energia, materiais, efeitos, reputação,
+        // combate ou transporte. Uma falha cancela a ação inteira.
+        if (!performMapButtonStatusCheck(button)) {
             return;
         }
         int buttonEnergyCost = mapButtonEnergyCost(
@@ -6416,6 +6492,7 @@ public final class RpgScreen extends JPanel {
 
         if (secondRoomRandomKnightPending && !knightEncounterStarted) {
             secondRoomRandomKnightPending = false;
+            progressionKnightEncounterActive = true;
             String randomKnightScene = "Você entra na sala circular e percebe que algo grande está se movimentando perto das portas. O Knight Latex estava investigando o local e, ao notar sua presença, vira lentamente na sua direção e se prepara para avançar...";
             addEvent(
                     "LOCAL // O Knight Latex encontrou você na sala circular após começar a investigar o laboratório.");
@@ -7605,7 +7682,8 @@ public final class RpgScreen extends JPanel {
         if (progressionDay >= 8) {
             boolean knightCanReappear = knightDefeated && progressionDay >= 21
                     && !knightEncounterStarted && !secondRoomRandomKnightPending
-                    && currentDay - lastKnightRandomEncounterDay >= 3;
+                    && currentDay - lastKnightRandomEncounterDay >= 3
+                    && currentDay >= nextProgressionKnightEncounterDay;
             boolean knightScheduled = false;
             if (knightCanReappear) {
                 int knightChance = progressionDay > 28 ? 20 : 10;
@@ -7624,17 +7702,18 @@ public final class RpgScreen extends JPanel {
             // Antes de derrotar o Knight, este evento só pode gerar uma gosma.
             // Depois da vitória, a gosma continua podendo aparecer mesmo durante
             // o intervalo de 3 dias do Knight.
-            if (!knightScheduled && !secondRoomRandomGooPending) {
+            if (!knightScheduled && !secondRoomRandomGooPending
+                    && currentDay >= nextProgressionGooEncounterDay) {
                 boolean weeklyProgressionMilestone = (progressionDay - 8) % 7 == 0;
-                int gooChance = weeklyProgressionMilestone ? 100 : 10;
+                // Marcos semanais aumentam a chance, mas nunca garantem o encontro.
+                int gooChance = progressionGooChance(weeklyProgressionMilestone);
                 if (rollPercentage(gooChance,
                         weeklyProgressionMilestone
-                                ? "evento semanal garantido de progressão: gosma na sala 02"
+                                ? "chance bônus semanal de encontrar uma gosma na sala 02"
                                 : "chance de encontrar uma gosma na sala 02 ao acordar")) {
                     secondRoomRandomGooPending = true;
-                    addEvent(
-                            "ENCONTRO // Uma gosma começou a investigar a sala circular. Ela aguardará sua próxima entrada na sala 02."
-                                    + (weeklyProgressionMilestone ? " Evento semanal de progressão: garantido." : ""));
+                    addEvent("ENCONTRO // Uma gosma começou a investigar a sala circular. Ela aguardará sua próxima entrada na sala 02."
+                            + (weeklyProgressionMilestone ? " Chance bônus semanal: 15%, sem garantia." : ""));
                 }
             }
         }
@@ -8589,6 +8668,7 @@ public final class RpgScreen extends JPanel {
             combatDelayTimer.stop();
         knightDefeated = true;
         knightSkillUpgradePending = !knightSkillUpgradeUsed;
+        progressionKnightEncounterActive = false;
         knightEncounterStarted = false;
         knightBypassedAwaitingEntry = true;
         knightGrabbed = false;
@@ -8759,8 +8839,8 @@ public final class RpgScreen extends JPanel {
                     "O Knight Latex está mantendo você agarrado. Você precisa se soltar antes de conseguir erguer a guarda.");
             return;
         }
-        int energyDie = rollDie(2);
-        int hpDie = rollDie(2);
+        int energyDie = rollDieMinimumOne(2, "recuperação de energia ao defender");
+        int hpDie = rollDieMinimumOne(2, "recuperação de HP ao defender");
         int energyBefore = currentEnergy;
         int hpBefore = currentHp;
         currentEnergy = clamp(currentEnergy + energyDie, 0, getMaxEnergy());
@@ -9133,7 +9213,15 @@ public final class RpgScreen extends JPanel {
                     + " de energia e recebe +3 de energia máxima por 3 dias";
         } else if ("Inimigo".equals(target) && "Avião de papel".equals(item) && hasItem(item)) {
             removeItem(item, 1);
-            int die = rollRobotDie(20, "teste do avião de papel usado pelo mini robô");
+            int requiredReputation = getCurrentEnemyPaperAirplaneMinReputation();
+            int currentReputation = getMapEnemyReputation(activeEnemyProfileId);
+            if (!hasPaperAirplaneReputation(currentReputation, requiredReputation)) {
+                effect = "não consegue distrair a criatura, que não confia o suficiente em você "
+                        + "(reputação " + currentReputation + "/" + requiredReputation + "); o avião foi consumido";
+                addEvent("MINI ROBÔ // Avião de papel não funcionou por falta de reputação ("
+                        + currentReputation + "/" + requiredReputation + "). O item foi consumido.");
+            } else {
+                int die = rollRobotDie(20, "teste do avião de papel usado pelo mini robô");
             int precision = getSkillValue("Pontaria");
             int penalty = isKnightCombat() && knightPrecisionAgilityPenalty ? 1 : 0;
             int total = die + precision - penalty;
@@ -9143,10 +9231,11 @@ public final class RpgScreen extends JPanel {
                 enemyDistractedTurns = 1;
             effect = success ? "a criatura se distrai e perde o próximo turno"
                     : "a criatura não se distrai e continua focada em você";
-            addEvent("MINI ROBÔ // Avião de papel: 1d20 (" + die + ") + Pontaria (" + precision
-                    + ")" + (penalty > 0 ? " - penalidade do látex (1)" : "")
-                    + " = " + total + ". Necessário: " + minimum + ". "
-                    + (success ? "Sucesso." : "Falha."));
+                addEvent("MINI ROBÔ // Avião de papel: 1d20 (" + die + ") + Pontaria (" + precision
+                        + ")" + (penalty > 0 ? " - penalidade do látex (1)" : "")
+                        + " = " + total + ". Necessário: " + minimum + ". "
+                        + (success ? "Sucesso." : "Falha."));
+            }
         } else {
             showCombatNotice("MINI ROBÔ // ITEM INDISPONÍVEL",
                     "O item selecionado não pode ser utilizado nesse alvo ou não está mais no inventário.");
@@ -9658,6 +9747,30 @@ public final class RpgScreen extends JPanel {
             defendingThisTurn = false;
             shieldDefendingThisTurn = false;
         }
+    }
+
+    private Map<String, Integer> loadMapEnemyPaperAirplaneMinReputations() {
+        Map<String, Integer> result = new LinkedHashMap<>();
+        MapLayout currentMap = mapLayout();
+        if (currentMap == null || currentMap.enemies == null) return result;
+        for (MapLayout.EnemyDefinition enemy : currentMap.enemies.values()) {
+            if (enemy == null || enemy.id == null || enemy.id.isBlank()) continue;
+            int minimum = MapEnemyAbilityRules.getPaperAirplaneMinReputation(
+                    MapLayout.findGameMapFile(), enemy.id);
+            if (minimum != 0) result.put(enemy.id, minimum);
+        }
+        return result;
+    }
+
+    private int getCurrentEnemyPaperAirplaneMinReputation() {
+        if (combatOrigin != CombatOrigin.CUSTOM_PROFILE || activeEnemyProfileId == null
+                || activeEnemyProfileId.isBlank()) return 0;
+        return mapEnemyPaperAirplaneMinReputations.getOrDefault(activeEnemyProfileId, 0);
+    }
+
+    private boolean paperAirplaneMeetsEnemyReputation() {
+        int minimum = getCurrentEnemyPaperAirplaneMinReputation();
+        return hasPaperAirplaneReputation(getMapEnemyReputation(activeEnemyProfileId), minimum);
     }
 
     private MapEnemyAbilityRules.AbilityConfig getCustomAbilityConfig(String enemyId, int abilityIndex) {
@@ -10402,6 +10515,12 @@ public final class RpgScreen extends JPanel {
                 || combatOrigin == CombatOrigin.SECOND_ROOM_CHASE) {
             gooEnemyDefeated = true;
         }
+        if (combatOrigin == CombatOrigin.SECOND_ROOM_RANDOM) {
+            int cooldownDays = randomCooldownDays(RANDOM, 1, 3);
+            nextProgressionGooEncounterDay = currentDay + cooldownDays;
+            addEvent("PROGRESSÃO // A gosma de evento foi derrotada. Novo encontro só poderá ocorrer após "
+                    + cooldownDays + " dia(s).");
+        }
         if (combatOrigin != CombatOrigin.SECOND_ROOM_CHASE) {
             floorGooPresent = true;
         }
@@ -10432,6 +10551,13 @@ public final class RpgScreen extends JPanel {
             combatDelayTimer.stop();
         knightDefeated = true;
         knightSkillUpgradePending = !knightSkillUpgradeUsed;
+        if (progressionKnightEncounterActive) {
+            int cooldownDays = randomCooldownDays(RANDOM, 3, 5);
+            nextProgressionKnightEncounterDay = currentDay + cooldownDays;
+            progressionKnightEncounterActive = false;
+            addEvent("PROGRESSÃO // O Knight Latex de evento foi derrotado. Novo encontro só poderá ocorrer após "
+                    + cooldownDays + " dia(s).");
+        }
         knightEncounterStarted = false;
         knightBypassedAwaitingEntry = false;
         knightWaitingAtRoom2 = false;
@@ -10567,6 +10693,45 @@ public final class RpgScreen extends JPanel {
         addEvent("DADO // 1d" + safeSides + " = " + raw + penalty + ".");
         updateSituationDisplay();
         return total;
+    }
+
+    static int minimumOneRecoveryValue(int rawRoll, int modifier) {
+        return Math.max(1, rawRoll + modifier);
+    }
+
+    static int randomCooldownDays(Random random, int minimum, int maximum) {
+        if (random == null) throw new IllegalArgumentException("Random não pode ser nulo.");
+        if (minimum < 0 || maximum < minimum)
+            throw new IllegalArgumentException("Intervalo de cooldown inválido.");
+        return random.nextInt(maximum - minimum + 1) + minimum;
+    }
+
+    static int progressionGooChance(boolean weeklyMilestone) {
+        return weeklyMilestone ? 15 : 10;
+    }
+
+    static boolean hasPaperAirplaneReputation(int currentReputation, int minimumReputation) {
+        return currentReputation >= minimumReputation;
+    }
+
+    /** Mantém a penalidade de Condenado, mas garante ao menos 1 ponto de recuperação. */
+    private int rollDieMinimumOne(int sides, String reason) {
+        int safeSides = Math.max(1, sides);
+        int raw = RANDOM.nextInt(safeSides) + 1;
+        int modifier = getCondenadoPenalty(safeSides);
+        int adjusted = raw + modifier;
+        int result = minimumOneRecoveryValue(raw, modifier);
+        lastDieSides = safeSides;
+        lastDieResult = result;
+        lastRollSummary = "1d" + safeSides + " = " + raw
+                + (modifier == 0 ? "" : " (Condenado " + modifier + ")")
+                + " → " + result + (adjusted < 1 ? " (mínimo de recuperação)" : "");
+        addEvent("DADO // 1d" + safeSides + " = " + raw
+                + (modifier == 0 ? "" : " (Condenado " + modifier + ") → " + adjusted)
+                + (adjusted < 1 ? "; recuperação mínima aplicada: 1" : "")
+                + (reason == null || reason.isBlank() ? "." : ". Motivo: " + reason + "."));
+        updateSituationDisplay();
+        return result;
     }
 
     /**

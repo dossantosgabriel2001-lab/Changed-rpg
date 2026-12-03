@@ -24,6 +24,8 @@ public final class MapEnemyAbilityRules {
             "^enemy\\.([A-Za-z0-9_-]+)\\.ability\\.(\\d+)\\.([A-Za-z][A-Za-z0-9]*)$");
     private static final Pattern VICTORY_DIALOGUE_KEY_PATTERN = Pattern.compile(
             "^enemy\\.([A-Za-z0-9_-]+)\\.victoryDialogue$");
+    private static final Pattern PAPER_AIRPLANE_MIN_REPUTATION_KEY_PATTERN = Pattern.compile(
+            "^enemy\\.([A-Za-z0-9_-]+)\\.paperAirplaneMinReputation$");
     private static final Pattern CONVERSATION_CONFIG_KEY_PATTERN = Pattern.compile(
             "^enemy\\.([A-Za-z0-9_-]+)\\.conversation\\.([A-Za-z][A-Za-z0-9]*)$");
     private static final Pattern BUTTON_ENEMY_PROGRESS_KEY_PATTERN = Pattern.compile(
@@ -357,6 +359,32 @@ public final class MapEnemyAbilityRules {
         String value = dialogue == null ? "" : dialogue;
         if (value.isBlank()) properties.remove(key);
         else properties.setProperty(key, value);
+        write(path, properties);
+    }
+
+    /** Mínimo de reputação exigido para que o Avião de papel distraia este inimigo. */
+    public static int getPaperAirplaneMinReputation(Path mapFile, String enemyId) {
+        if (mapFile == null || enemyId == null || enemyId.isBlank()) return 0;
+        Path path = sidecar(mapFile);
+        if (path == null || !Files.isRegularFile(path)) return 0;
+        Properties properties = read(path);
+        String key = "enemy." + encode(enemyId) + ".paperAirplaneMinReputation";
+        try {
+            return Integer.parseInt(properties.getProperty(key, "0").trim());
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    public static void savePaperAirplaneMinReputation(Path mapFile, String enemyId, int minimum)
+            throws IOException {
+        if (mapFile == null || enemyId == null || enemyId.isBlank()) return;
+        Path path = sidecar(mapFile);
+        if (path == null) return;
+        Properties properties = read(path);
+        String key = "enemy." + encode(enemyId) + ".paperAirplaneMinReputation";
+        if (minimum == 0) properties.remove(key);
+        else properties.setProperty(key, Integer.toString(minimum));
         write(path, properties);
     }
 
