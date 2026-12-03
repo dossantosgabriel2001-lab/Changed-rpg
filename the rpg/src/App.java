@@ -115,8 +115,11 @@ public class App {
         "Autocontrole", "Pontaria"
     };
 
+    /** Bônus exato de energia da Força de Vontade do Sujeito de Teste. */
+    private static final int TEST_SUBJECT_WILL_ENERGY_BONUS = 6;
+
     private static final ClassOption[] CLASSES = {
-        new ClassOption("Sujeito de Teste", 0, 0, 6,
+        new ClassOption("Sujeito de Teste", 0, 0, TEST_SUBJECT_WILL_ENERGY_BONUS,
                 "Força de Vontade (+6 de energia máxima)\nCanivete (item)"),
         new ClassOption("Cientista", 0, 1, 0,
                 "Entendimento de látex (+1 em Autocontrole)\nCartão de acesso nível 2 (item)"),
@@ -356,6 +359,78 @@ public class App {
         }
     }
 
+    /** Mantém o bônus de Força de Vontade do Sujeito de Teste exatamente em +6. */
+    static int getClassEnergyBonus(ClassOption selectedClass) {
+        if (selectedClass == null) {
+            return 0;
+        }
+        if ("Sujeito de Teste".equalsIgnoreCase(selectedClass.name)) {
+            return TEST_SUBJECT_WILL_ENERGY_BONUS;
+        }
+        return Math.max(0, selectedClass.energyBonus);
+    }
+
+    /** Gera a descrição da classe a partir do mesmo valor usado no cálculo de energia. */
+    private String getClassAbilitiesText(ClassOption selectedClass) {
+        if (selectedClass == null) {
+            return "";
+        }
+        if ("Sujeito de Teste".equalsIgnoreCase(selectedClass.name)) {
+            return "Força de Vontade (+" + getClassEnergyBonus(selectedClass)
+                    + " de energia máxima)\nCanivete (item)";
+        }
+        return selectedClass.abilities;
+    }
+
+    /** Calcula a energia-base oficial de uma ficha, inclusive ao migrar fichas antigas. */
+    static int calculateBaseEnergyForClass(String className, int[] statValues) {
+        int resistance = statValues != null && statValues.length > RESISTANCE_INDEX
+                ? Math.max(0, statValues[RESISTANCE_INDEX]) : 0;
+        int dexterity = statValues != null && statValues.length > DEXTERITY_INDEX
+                ? Math.max(0, statValues[DEXTERITY_INDEX]) : 0;
+        int classBonus = 0;
+        if ("Sujeito de Teste".equalsIgnoreCase(className)) {
+            classBonus = TEST_SUBJECT_WILL_ENERGY_BONUS;
+        } else {
+            for (ClassOption option : CLASSES) {
+                if (option.name.equalsIgnoreCase(className)) {
+                    classBonus = getClassEnergyBonus(option);
+                    break;
+                }
+            }
+        }
+        return Math.max(1, 6 + resistance * 3 + dexterity + classBonus);
+    }
+
+    /** Corrige a energia e a descrição de fichas salvas com bônus antigos incorretos. */
+    private RpgScreen.CharacterSheet normalizeLoadedCharacterSheet(
+            RpgScreen.CharacterSheet saved) {
+        if (saved == null) {
+            return null;
+        }
+        ClassOption selectedClass = null;
+        for (ClassOption option : CLASSES) {
+            if (option.name.equalsIgnoreCase(saved.className)) {
+                selectedClass = option;
+                break;
+            }
+        }
+        int expectedEnergy = calculateBaseEnergyForClass(saved.className, saved.statValues);
+        String correctedAbilities = selectedClass == null
+                ? saved.classAbilities : getClassAbilitiesText(selectedClass);
+        if (expectedEnergy == saved.maxEnergy
+                && correctedAbilities.equals(saved.classAbilities)) {
+            return saved;
+        }
+        return new RpgScreen.CharacterSheet(
+                saved.name, saved.age, saved.className, correctedAbilities,
+                saved.statNames, saved.statValues, saved.skillNames, saved.skillValues,
+                saved.firstCharacteristic, saved.firstCharacteristicDescription,
+                saved.secondCharacteristic, saved.secondCharacteristicDescription,
+                saved.trauma, saved.traumaDescription, saved.maxHp,
+                expectedEnergy, saved.maxInfection);
+    }
+
     /** Cartão colorido que apresenta um dos status principais. */
     private static class PrimaryStatusCard extends JPanel {
         private static final long serialVersionUID = 1L;
@@ -491,7 +566,7 @@ public class App {
             return card;
         }
 
-        RpgScreen.CharacterSheet saved = CharacterSave.load();
+        RpgScreen.CharacterSheet saved = normalizeLoadedCharacterSheet(CharacterSave.load());
         if (saved == null) {
             JTextArea damaged = new JTextArea("A FICHA EXISTE, MAS NÃO PÔDE SER LIDA.\n"
                     + "O arquivo foi preservado para recuperação.");
@@ -722,7 +797,7 @@ public class App {
         classAbilitiesText.setLineWrap(true);
         classAbilitiesText.setWrapStyleWord(true);
         classAbilitiesText.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 0));
-        classAbilitiesText.setText(CLASSES[0].abilities);
+        classAbilitiesText.setText(getClassAbilitiesText(CLASSES[0]));
         abilitiesPanel.add(classAbilitiesText, BorderLayout.CENTER);
         JPanel selectionPanel = createCharacteristicAndTraumaPanel();
         JPanel classInfoPanel = new JPanel(new BorderLayout(0, 20));
@@ -1070,7 +1145,7 @@ public class App {
         if (selectedClass == null) {
             return;
         }
-        classAbilitiesText.setText(selectedClass.abilities);
+        classAbilitiesText.setText(getClassAbilitiesText(selectedClass));
         classAbilitiesText.setCaretPosition(0);
         classSelector.setToolTipText(
                 formatTooltip(getClassBonusDescription(selectedClass)));
@@ -1089,8 +1164,9 @@ public class App {
         if (selectedClass.hpBonus > 0) {
             bonuses.add("+" + selectedClass.hpBonus + " de HP máximo");
         }
-        if (selectedClass.energyBonus > 0) {
-            bonuses.add("+" + selectedClass.energyBonus + " de energia máxima");
+        int classEnergyBonus = getClassEnergyBonus(selectedClass);
+        if (classEnergyBonus > 0) {
+            bonuses.add("+" + classEnergyBonus + " de energia máxima");
         }
         if (selectedClass.selfControlBonus > 0) {
             bonuses.add("+" + selectedClass.selfControlBonus + " em Autocontrole");
@@ -1590,13 +1666,14 @@ public class App {
         int dexterity = statValues[DEXTERITY_INDEX];
         ClassOption selectedClass = (ClassOption) classSelector.getSelectedItem();
         int hpBonus = selectedClass == null ? 0 : selectedClass.hpBonus;
-        int energyBonus = selectedClass == null ? 0 : selectedClass.energyBonus;
+        int energyBonus = getClassEnergyBonus(selectedClass);
         int selfControlBonus = selectedClass == null
                 ? 0 : selectedClass.selfControlBonus;
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
 
         int hp = 4 + resistance * 2 + hpBonus;
-        int energy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus);
+        int energy = calculateBaseEnergyForClass(
+                selectedClass == null ? "" : selectedClass.name, statValues);
         int maxInfection = 100 + selfControl * 5 + resistance * 2;
         // Os cartões têm dimensões fixas. Aumentar HP, energia ou infecção
         // altera apenas os números exibidos, nunca reduz ou expande a interface.
@@ -1682,7 +1759,7 @@ public class App {
         int dexterity = statValues[DEXTERITY_INDEX];
         int selfControlBonus = selectedClass == null ? 0 : selectedClass.selfControlBonus;
         int hpBonus = selectedClass == null ? 0 : selectedClass.hpBonus;
-        int energyBonus = selectedClass == null ? 0 : selectedClass.energyBonus;
+        int energyBonus = getClassEnergyBonus(selectedClass);
         int selfControl = skillValues[SELF_CONTROL_SKILL_INDEX] + selfControlBonus;
         String firstCharacteristic =
                 (String) firstCharacteristicSelector.getSelectedItem();
@@ -1691,7 +1768,8 @@ public class App {
         String selectedTrauma = (String) traumaSelector.getSelectedItem();
 
         int calculatedMaxHp = 4 + resistance * 2 + hpBonus;
-        int calculatedMaxEnergy = Math.max(1, 6 + resistance * 3 + dexterity + energyBonus);
+        int calculatedMaxEnergy = calculateBaseEnergyForClass(
+                selectedClass == null ? "" : selectedClass.name, statValues);
         int calculatedMaxInfection = 100 + selfControl * 5 + resistance * 2;
 
         int[] displayedSkillValues = new int[SKILLS.length];
