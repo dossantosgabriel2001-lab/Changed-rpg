@@ -104,7 +104,7 @@ public final class RpgScreen extends JPanel {
     private Map<String, Map<Integer, Integer>> mapEnemyNextAbilityRules = Map.of();
     private Map<String, Map<Integer, Boolean>> mapEnemyDefendibleRules = Map.of();
     private Map<String, Map<Integer, MapEnemyAbilityRules.AbilityConfig>> mapEnemyAbilityConfigs = Map.of();
-    private Map<String, Integer> mapEnemyPaperAirplaneMinReputations = Map.of();
+    private Map<String, Integer> mapEnemyPaperAirplaneMinDice = Map.of();
     private Map<String, String> mapEnemyVictoryDialogues = Map.of();
     private Map<String, MapEnemyAbilityRules.ConversationConfig> mapEnemyConversationConfigs = Map.of();
     /** Requisitos dos botões ligados à derrota de perfis de inimigos personalizados. */
@@ -469,7 +469,7 @@ public final class RpgScreen extends JPanel {
         mapEnemyNextAbilityRules = MapEnemyAbilityRules.load(MapLayout.findGameMapFile());
         mapEnemyDefendibleRules = MapEnemyAbilityRules.loadDefendibleRules(MapLayout.findGameMapFile());
         mapEnemyAbilityConfigs = MapEnemyAbilityRules.loadAbilityConfigs(MapLayout.findGameMapFile());
-        mapEnemyPaperAirplaneMinReputations = loadMapEnemyPaperAirplaneMinReputations();
+        mapEnemyPaperAirplaneMinDice = loadMapEnemyPaperAirplaneMinDice();
         mapEnemyVictoryDialogues = MapEnemyAbilityRules.loadVictoryDialogues(
                 MapLayout.findGameMapFile());
         mapEnemyConversationConfigs = MapEnemyAbilityRules.loadConversationConfigs(
@@ -970,10 +970,8 @@ public final class RpgScreen extends JPanel {
         configuredEnemyActionBonus = clamp(configuredEnemyActionBonus, 0, 999);
         activePlayerDebuffAmount = clamp(activePlayerDebuffAmount, 0, 999);
         playerDebuffTurnsRemaining = clamp(playerDebuffTurnsRemaining, 0, 999);
-        medicineBookBonus = clamp(medicineBookBonus, 0, 1);
-        medicineBookReadProgress = medicineBookBonus >= 1
-                ? 0
-                : clamp(medicineBookReadProgress, 0, 2);
+        medicineBookBonus = clamp(medicineBookBonus, 0, 9999);
+        medicineBookReadProgress = clamp(medicineBookReadProgress, 0, 2);
         temporaryMaxEnergyBonus = Math.max(0, temporaryMaxEnergyBonus);
         temporaryMaxEnergyBonusExpiresDay = Math.max(0, temporaryMaxEnergyBonusExpiresDay);
         currentHp = clamp(sessionInt(state, "currentHp", character.maxHp), 0, getMaxHp());
@@ -2710,15 +2708,13 @@ public final class RpgScreen extends JPanel {
             case "Lanterna":
                 return "Uma lanterna portátil. Pode ajudar a enxergar áreas sem iluminação.";
             case "Livro de medicina":
-                return medicineBookBonus >= 1
-                        ? "Você concluiu a leitura deste livro. O estudo garantiu +1 em Medicina; não há mais conteúdo útil para aprender aqui."
-                        : "Um livro que pode te ajudar a cuidar melhor dos seus machucados ou retirar a infecção com mais facilidade. Cada parte custa 9 de energia; progresso: "
-                                + medicineBookReadProgress
-                                + "/3. Ao concluir, você recebe +1 em Medicina uma única vez.";
+                return "Um livro que ensina procedimentos médicos. Cada exemplar pode ser lido em três sessões de 9 de energia; ao concluir, o exemplar é consumido e concede +1 permanente em Medicina. Progresso do exemplar atual: "
+                        + medicineBookReadProgress + "/3. Bônus acumulado de exemplares concluídos: +"
+                        + medicineBookBonus + " em Medicina.";
             case "Papéis":
                 return "Folhas e anotações que podem servir como material para algumas receitas.";
             case "Avião de papel":
-                return "Um avião de papel improvisado. Durante uma luta, pode distrair o inimigo por um turno. O teste usa 1d20 + Pontaria.";
+                return "Um avião de papel improvisado. Durante uma luta, tenta distrair o inimigo por um turno. O teste padrão usa 1d20 + Pontaria; inimigos personalizados podem exigir um mínimo natural do dado configurado no Editor.";
             case "Papelão":
                 return "Papelão solto, útil para manipular a gosma ou improvisar proteções simples.";
             case "Pedaços de papelão":
@@ -2788,7 +2784,7 @@ public final class RpgScreen extends JPanel {
     }
 
     private void useMedicineBook(JDialog dialog, boolean openedDuringCombat) {
-        if (!hasItem("Livro de medicina") || medicineBookBonus >= 1)
+        if (!hasItem("Livro de medicina"))
             return;
         if (dialog != null)
             dialog.dispose();
@@ -2801,11 +2797,15 @@ public final class RpgScreen extends JPanel {
         String result;
         if (medicineBookReadProgress >= 3) {
             medicineBookReadProgress = 0;
-            medicineBookBonus = 1;
-            result = "Você termina de estudar as três partes e finalmente entende melhor algumas técnicas médicas. "
-                    + "Sua perícia Medicina aumentou em **+1**! Você aproveitou tudo o que este livro tinha a ensinar.";
-            addEvent(
-                    "LIVRO DE MEDICINA // Leitura concluída. Medicina recebeu **+1** permanente. Este livro não pode conceder outro bônus.");
+            medicineBookBonus = clamp(medicineBookBonus + 1, 0, 9999);
+            removeItem("Livro de medicina", 1);
+            result = "Você termina de estudar as três partes deste exemplar e finalmente entende melhor algumas técnicas médicas. "
+                    + "Sua perícia Medicina aumentou em **+1** permanente! O exemplar foi consumido. "
+                    + (hasItem("Livro de medicina")
+                            ? "Você ainda possui outro exemplar e pode estudá-lo também."
+                            : "Você não possui outros exemplares para estudar no momento.");
+            addEvent("LIVRO DE MEDICINA // Exemplar concluído e consumido. Medicina recebeu +1 permanente. Bônus acumulado: +"
+                    + medicineBookBonus + ".");
         } else {
             result = "Você lê mais uma parte do livro e aprende alguns procedimentos úteis. "
                     + "Progresso para melhorar Medicina: **" + medicineBookReadProgress + "/3**. "
@@ -3165,25 +3165,14 @@ public final class RpgScreen extends JPanel {
         dialog.dispose();
         removeItem("Avião de papel", 1);
         String opening = "Você pega o seu avião de papel e taca para o outro lado da sala, tentando distrair a criatura";
-        int requiredReputation = getCurrentEnemyPaperAirplaneMinReputation();
-        int currentReputation = getMapEnemyReputation(activeEnemyProfileId);
-        if (!hasPaperAirplaneReputation(currentReputation, requiredReputation)) {
-            String blocked = "A criatura não confia o suficiente em você para se distrair com o avião de papel. "
-                    + "Reputação necessária: **" + requiredReputation + "**; reputação atual: **"
-                    + currentReputation + "**.";
-            setStory("COMBATE // AVIÃO DE PAPEL", opening + "\n\n" + blocked);
-            addEvent("COMBATE // O Avião de papel não funcionou por falta de reputação ("
-                    + currentReputation + "/" + requiredReputation + "). O item foi consumido.");
-            lastDamageSummary = "A criatura não se distraiu: reputação insuficiente para o Avião de papel.";
-            finishPlayerTurn();
-            return;
-        }
         int die = rollDie(20);
         int precision = getSkillValue("Pontaria");
         int penalty = isKnightCombat() && knightPrecisionAgilityPenalty ? 1 : 0;
         int total = die + precision - penalty;
-        int minimum = isKnightCombat() ? 12 : 6;
-        boolean success = total >= minimum;
+        int defaultMinimum = isKnightCombat() ? 12 : 6;
+        int minimumDie = getCurrentEnemyPaperAirplaneMinDie();
+        boolean success = minimumDie > 0
+                ? paperAirplaneMeetsDieMinimum(die, minimumDie) : total >= defaultMinimum;
         String result = success
                 ? "A criatura acompanha o avião com o olhar e se distrai, perdendo o próximo turno."
                 : "A criatura não se distrai com o avião e continua focada em você.";
@@ -3192,7 +3181,9 @@ public final class RpgScreen extends JPanel {
         setStory("COMBATE // AVIÃO DE PAPEL", opening + "\n\n" + result);
         addEvent("COMBATE // Avião de papel: 1d20 (" + die + ") + Pontaria (" + precision + ")"
                 + (penalty > 0 ? " - penalidade do látex (1)" : "")
-                + " = **" + total + "**. Mínimo: **" + minimum + "**. "
+                + " = **" + total + "**. "
+                + (minimumDie > 0 ? "Mínimo do dado: **" + minimumDie + "**. "
+                        : "Mínimo padrão do teste: **" + defaultMinimum + "**. ")
                 + (success ? "Sucesso: inimigo perde 1 turno." : "Falha: o inimigo não foi distraído."));
         lastDamageSummary = success ? "Inimigo distraído; perdeu o próximo turno."
                 : "Tentativa de distração falhou.";
@@ -3841,6 +3832,7 @@ public final class RpgScreen extends JPanel {
         if (rule.consumeUseOnFailure) {
             consumeRoomButtonUse(button);
         }
+        applyMapButtonFailureReputation(button);
         String failureMessage = button.failureText == null || button.failureText.isBlank()
                 ? "Você não conseguiu passar no teste de " + statusName
                         + ". A ação foi cancelada."
@@ -3947,6 +3939,7 @@ public final class RpgScreen extends JPanel {
                 String outcome = success
                         ? (button.text.isBlank() ? "Você conseguiu." : button.text)
                         : (button.failureText.isBlank() ? "Você não conseguiu." : button.failureText);
+                if (!success) applyMapButtonFailureReputation(button);
                 setStory((success ? "TESTE // SUCESSO" : "TESTE // FALHA")
                         + " // " + button.label, outcome + "\n\n" + result);
                 addEvent("BOTÃO // " + button.label + ": " + result);
@@ -3969,6 +3962,7 @@ public final class RpgScreen extends JPanel {
                         : (button.failureText.isBlank()
                                 ? "Você não conseguiu."
                                 : button.failureText);
+                if (!success) applyMapButtonFailureReputation(button);
                 setStory((success ? "TESTE // SUCESSO" : "TESTE // FALHA")
                         + " // " + button.label, outcome + "\n\n" + result);
                 addEvent("BOTÃO // " + button.label + ": " + result);
@@ -4078,6 +4072,7 @@ public final class RpgScreen extends JPanel {
 
         consumeRoomButtonUse(button);
         if (!success) {
+            applyMapButtonFailureReputation(button);
             String failure = button.failureText.isBlank()
                     ? "Você não conseguiu abrir a caixa."
                     : button.failureText;
@@ -4436,7 +4431,7 @@ public final class RpgScreen extends JPanel {
     }
 
     private void addBaseOptions() {
-        if (hasItem("Livro de medicina") && medicineBookBonus < 1) {
+        if (hasItem("Livro de medicina")) {
             addCampaignEnergyActionOption("r1.base.read_medicine",
                     "LER LIVRO DE MEDICINA  [9 ENERGIA]  ("
                             + medicineBookReadProgress + "/3)",
@@ -9213,29 +9208,24 @@ public final class RpgScreen extends JPanel {
                     + " de energia e recebe +3 de energia máxima por 3 dias";
         } else if ("Inimigo".equals(target) && "Avião de papel".equals(item) && hasItem(item)) {
             removeItem(item, 1);
-            int requiredReputation = getCurrentEnemyPaperAirplaneMinReputation();
-            int currentReputation = getMapEnemyReputation(activeEnemyProfileId);
-            if (!hasPaperAirplaneReputation(currentReputation, requiredReputation)) {
-                effect = "não consegue distrair a criatura, que não confia o suficiente em você "
-                        + "(reputação " + currentReputation + "/" + requiredReputation + "); o avião foi consumido";
-                addEvent("MINI ROBÔ // Avião de papel não funcionou por falta de reputação ("
-                        + currentReputation + "/" + requiredReputation + "). O item foi consumido.");
-            } else {
-                int die = rollRobotDie(20, "teste do avião de papel usado pelo mini robô");
+            int die = rollRobotDie(20, "teste do avião de papel usado pelo mini robô");
             int precision = getSkillValue("Pontaria");
             int penalty = isKnightCombat() && knightPrecisionAgilityPenalty ? 1 : 0;
             int total = die + precision - penalty;
-            int minimum = isKnightCombat() ? 12 : 6;
-            boolean success = total >= minimum;
+            int defaultMinimum = isKnightCombat() ? 12 : 6;
+            int minimumDie = getCurrentEnemyPaperAirplaneMinDie();
+            boolean success = minimumDie > 0
+                    ? paperAirplaneMeetsDieMinimum(die, minimumDie) : total >= defaultMinimum;
             if (success)
                 enemyDistractedTurns = 1;
             effect = success ? "a criatura se distrai e perde o próximo turno"
                     : "a criatura não se distrai e continua focada em você";
-                addEvent("MINI ROBÔ // Avião de papel: 1d20 (" + die + ") + Pontaria (" + precision
-                        + ")" + (penalty > 0 ? " - penalidade do látex (1)" : "")
-                        + " = " + total + ". Necessário: " + minimum + ". "
-                        + (success ? "Sucesso." : "Falha."));
-            }
+            addEvent("MINI ROBÔ // Avião de papel: 1d20 (" + die + ") + Pontaria (" + precision
+                    + ")" + (penalty > 0 ? " - penalidade do látex (1)" : "")
+                    + " = " + total + ". "
+                    + (minimumDie > 0 ? "Mínimo do dado: " + minimumDie + ". "
+                            : "Mínimo padrão do teste: " + defaultMinimum + ". ")
+                    + (success ? "Sucesso." : "Falha."));
         } else {
             showCombatNotice("MINI ROBÔ // ITEM INDISPONÍVEL",
                     "O item selecionado não pode ser utilizado nesse alvo ou não está mais no inventário.");
@@ -9749,28 +9739,23 @@ public final class RpgScreen extends JPanel {
         }
     }
 
-    private Map<String, Integer> loadMapEnemyPaperAirplaneMinReputations() {
+    private Map<String, Integer> loadMapEnemyPaperAirplaneMinDice() {
         Map<String, Integer> result = new LinkedHashMap<>();
         MapLayout currentMap = mapLayout();
         if (currentMap == null || currentMap.enemies == null) return result;
         for (MapLayout.EnemyDefinition enemy : currentMap.enemies.values()) {
             if (enemy == null || enemy.id == null || enemy.id.isBlank()) continue;
-            int minimum = MapEnemyAbilityRules.getPaperAirplaneMinReputation(
+            int minimum = MapEnemyAbilityRules.getPaperAirplaneMinDie(
                     MapLayout.findGameMapFile(), enemy.id);
             if (minimum != 0) result.put(enemy.id, minimum);
         }
         return result;
     }
 
-    private int getCurrentEnemyPaperAirplaneMinReputation() {
+    private int getCurrentEnemyPaperAirplaneMinDie() {
         if (combatOrigin != CombatOrigin.CUSTOM_PROFILE || activeEnemyProfileId == null
                 || activeEnemyProfileId.isBlank()) return 0;
-        return mapEnemyPaperAirplaneMinReputations.getOrDefault(activeEnemyProfileId, 0);
-    }
-
-    private boolean paperAirplaneMeetsEnemyReputation() {
-        int minimum = getCurrentEnemyPaperAirplaneMinReputation();
-        return hasPaperAirplaneReputation(getMapEnemyReputation(activeEnemyProfileId), minimum);
+        return mapEnemyPaperAirplaneMinDice.getOrDefault(activeEnemyProfileId, 0);
     }
 
     private MapEnemyAbilityRules.AbilityConfig getCustomAbilityConfig(String enemyId, int abilityIndex) {
@@ -9837,9 +9822,27 @@ public final class RpgScreen extends JPanel {
     private boolean isMapButtonVisibleByReputation(MapLayout.RoomButton button) {
         MapReputationRules.ButtonRule rule = MapReputationRules.getButtonRule(
                 mapButtonReputationRules, button.id);
-        if (rule.affectedEnemyId == null || rule.affectedEnemyId.isBlank()) return true;
+        boolean hasNpc = rule.affectedEnemyId != null && !rule.affectedEnemyId.isBlank();
         return MapReputationRules.isVisibleAtReputation(
-                rule, getMapEnemyReputation(rule.affectedEnemyId));
+                rule, hasNpc ? getMapEnemyReputation(rule.affectedEnemyId) : 0, hasNpc);
+    }
+
+    /** Aplica a perda de reputação configurada quando qualquer teste do botão falha. */
+    private void applyMapButtonFailureReputation(MapLayout.RoomButton button) {
+        if (button == null) return;
+        MapReputationRules.ButtonRule rule = MapReputationRules.getButtonRule(
+                mapButtonReputationRules, button.id);
+        if (rule.affectedEnemyId == null || rule.affectedEnemyId.isBlank()
+                || rule.reputationRemovedOnFailure <= 0) return;
+        int before = getMapEnemyReputation(rule.affectedEnemyId);
+        int after = MapReputationRules.applyFailedUse(rule, before);
+        mapEnemyReputations.put(rule.affectedEnemyId, after);
+        if (after != before) {
+            MapLayout.EnemyDefinition enemy = mapLayout().enemies.get(rule.affectedEnemyId);
+            String name = enemy == null ? rule.affectedEnemyId : enemy.name;
+            addEvent("REPUTAÇÃO // Falha no botão " + button.label + ": " + name
+                    + " perdeu " + (before - after) + " ponto(s) (" + before + " → " + after + ").");
+        }
     }
 
     /** Aplica alterações de reputação somente após a ação do botão ser concluída com sucesso. */
@@ -10710,8 +10713,8 @@ public final class RpgScreen extends JPanel {
         return weeklyMilestone ? 15 : 10;
     }
 
-    static boolean hasPaperAirplaneReputation(int currentReputation, int minimumReputation) {
-        return currentReputation >= minimumReputation;
+    static boolean paperAirplaneMeetsDieMinimum(int dieResult, int minimumDie) {
+        return minimumDie <= 0 || dieResult >= Math.max(1, Math.min(20, minimumDie));
     }
 
     /** Mantém a penalidade de Condenado, mas garante ao menos 1 ponto de recuperação. */

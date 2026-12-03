@@ -24,6 +24,8 @@ public final class MapReputationRules {
         public String maximumToShow = "";
         public int reputationGiven;
         public int reputationRemoved;
+        /** Quantidade perdida quando o teste de status deste botão falha. */
+        public int reputationRemovedOnFailure;
         public String affectedEnemyId = "";
         /** Integer.MAX_VALUE significa sem teto. O valor é o máximo final após esta ação. */
         public int maximumAfterUse = Integer.MAX_VALUE;
@@ -47,6 +49,7 @@ public final class MapReputationRules {
                     case "maxToShow" -> rule.maximumToShow = value;
                     case "given" -> rule.reputationGiven = parseInt(value, 0);
                     case "removed" -> rule.reputationRemoved = parseInt(value, 0);
+                    case "removedOnFailure" -> rule.reputationRemovedOnFailure = parseInt(value, 0);
                     case "npc" -> rule.affectedEnemyId = decode(value);
                     case "maximumAfterUse" -> rule.maximumAfterUse = value.isBlank()
                             ? Integer.MAX_VALUE : parseInt(value, Integer.MAX_VALUE);
@@ -82,6 +85,8 @@ public final class MapReputationRules {
                 ? "" : Integer.toString(rule.reputationGiven));
         set(properties, prefix + "removed", rule.reputationRemoved <= 0
                 ? "" : Integer.toString(rule.reputationRemoved));
+        set(properties, prefix + "removedOnFailure", rule.reputationRemovedOnFailure <= 0
+                ? "" : Integer.toString(rule.reputationRemovedOnFailure));
         set(properties, prefix + "npc", rule.affectedEnemyId == null || rule.affectedEnemyId.isBlank()
                 ? "" : encode(rule.affectedEnemyId));
         set(properties, prefix + "maximumAfterUse",
@@ -90,10 +95,21 @@ public final class MapReputationRules {
         write(file, properties);
     }
 
+    public static boolean hasVisibilityLimits(ButtonRule rule) {
+        return rule != null && (!rule.minimumToShow.isBlank() || !rule.maximumToShow.isBlank());
+    }
+
     public static boolean isVisibleAtReputation(ButtonRule rule, int reputation) {
         if (rule == null) return true;
         return meets(rule.minimumToShow, reputation, true)
                 && meets(rule.maximumToShow, reputation, false);
+    }
+
+    /** Aplica ambos limites; sem NPC selecionado, regras de reputação não podem ser ignoradas. */
+    public static boolean isVisibleAtReputation(ButtonRule rule, int reputation, boolean npcSelected) {
+        if (rule == null) return true;
+        if (!npcSelected) return !hasVisibilityLimits(rule);
+        return isVisibleAtReputation(rule, reputation);
     }
 
     public static int applySuccessfulUse(ButtonRule rule, int currentReputation) {
@@ -110,9 +126,16 @@ public final class MapReputationRules {
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
     }
 
+    public static int applyFailedUse(ButtonRule rule, int currentReputation) {
+        if (rule == null) return currentReputation;
+        long value = (long) currentReputation - Math.max(0, rule.reputationRemovedOnFailure);
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
+    }
+
     private static boolean isConfigured(ButtonRule rule) {
         return !rule.minimumToShow.isBlank() || !rule.maximumToShow.isBlank()
                 || rule.reputationGiven > 0 || rule.reputationRemoved > 0
+                || rule.reputationRemovedOnFailure > 0
                 || !rule.affectedEnemyId.isBlank() || rule.maximumAfterUse != Integer.MAX_VALUE;
     }
 
