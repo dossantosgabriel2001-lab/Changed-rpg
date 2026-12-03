@@ -246,6 +246,9 @@ public final class RpgScreen extends JPanel {
     private int shieldInfectionAbsorbed;
     private int improvedShieldPhysicalDamageTaken;
     private int improvedShieldInfectionAbsorbed;
+    /** Durabilidade física e capacidade de absorção do escudo reforçado com ferro. */
+    private static final int IMPROVED_SHIELD_PHYSICAL_CAPACITY = 12;
+    private static final int IMPROVED_SHIELD_INFECTION_CAPACITY = 35;
     private boolean shieldDefendingThisTurn;
 
     // Teste de exaustão separado, depois do turno da gosma.
@@ -1088,8 +1091,8 @@ public final class RpgScreen extends JPanel {
                 && !("Escudo aprimorado".equals(equippedShield) && hasItem("Escudo aprimorado"))) {
             equippedShield = "";
         }
-        improvedShieldPhysicalDamageTaken = clamp(improvedShieldPhysicalDamageTaken, 0, 7);
-        improvedShieldInfectionAbsorbed = clamp(improvedShieldInfectionAbsorbed, 0, 25);
+        improvedShieldPhysicalDamageTaken = clamp(improvedShieldPhysicalDamageTaken, 0, IMPROVED_SHIELD_PHYSICAL_CAPACITY);
+        improvedShieldInfectionAbsorbed = clamp(improvedShieldInfectionAbsorbed, 0, IMPROVED_SHIELD_INFECTION_CAPACITY);
         if (gameOver) {
             inCombat = false;
             enemyTurnPending = false;
@@ -1850,9 +1853,9 @@ public final class RpgScreen extends JPanel {
             hasAnyShield = true;
         }
         if (hasItem("Escudo aprimorado")) {
-            String status = improvedShieldPhysicalDamageTaken + "/7 dano físico | "
-                    + improvedShieldInfectionAbsorbed + "/25% infecção";
-            if (improvedShieldInfectionAbsorbed >= 25)
+            String status = improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + " dano físico | "
+                    + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + "% infecção";
+            if (improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY)
                 status += " | SATURADO - LIMPE NA BASE";
             addDefensiveEquipButton(defensiveEquipmentPanel, "Escudo aprimorado", false, status);
             hasAnyShield = true;
@@ -1879,7 +1882,7 @@ public final class RpgScreen extends JPanel {
 
     private void addDefensiveEquipButton(JPanel panel, String itemName, boolean armor, String status) {
         boolean equipped = itemName.equals(armor ? equippedArmor : equippedShield);
-        boolean usable = !"Escudo aprimorado".equals(itemName) || improvedShieldInfectionAbsorbed < 25;
+        boolean usable = !"Escudo aprimorado".equals(itemName) || improvedShieldInfectionAbsorbed < IMPROVED_SHIELD_INFECTION_CAPACITY;
         String buttonLabel = "> " + itemName.toUpperCase() + "  [" + status + "]"
                 + (equipped ? "  (EQUIPADO)" : "");
         JButton button = createButton(wrapButtonHtml(buttonLabel, 280), 11);
@@ -1888,7 +1891,7 @@ public final class RpgScreen extends JPanel {
         button.setMaximumSize(new Dimension(Integer.MAX_VALUE, button.getPreferredSize().height));
         button.setEnabled(!equipped && usable);
         button.setToolTipText(!usable
-                ? "O escudo está saturado. Remova o látex na base até ficar abaixo de 25%."
+                ? "O escudo está saturado. Remova o látex na base até ficar abaixo de " + IMPROVED_SHIELD_INFECTION_CAPACITY + "%."
                 : equipped ? "Este item já está equipado." : "Equipar " + itemName + ".");
         button.addActionListener(event -> {
             if (armor)
@@ -2229,9 +2232,9 @@ public final class RpgScreen extends JPanel {
             status.append("\nEscudo aprimorado")
                     .append(" (" + ("Escudo aprimorado".equals(equippedShield) ? "equipado" : "guardado")
                             + "): infecção ")
-                    .append(improvedShieldInfectionAbsorbed).append("/25%, dano físico ")
-                    .append(improvedShieldPhysicalDamageTaken).append("/7")
-                    .append(improvedShieldInfectionAbsorbed >= 25 ? " - SATURADO" : "").append(".");
+                     .append(improvedShieldInfectionAbsorbed).append("/").append(IMPROVED_SHIELD_INFECTION_CAPACITY).append("%, dano físico ")
+                    .append(improvedShieldPhysicalDamageTaken).append("/").append(IMPROVED_SHIELD_PHYSICAL_CAPACITY)
+                    .append(improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY ? " - SATURADO" : "").append(".");
         }
         if (inCombat && currentEnergy * 5 < getMaxEnergy()) {
             status.append("\nExaustão: teste após turno inimigo (dificuldade > ")
@@ -2736,8 +2739,8 @@ public final class RpgScreen extends JPanel {
             case "Escudo de papelão":
                 return "Isso pode servir por um breve período de tempo, é melhor ter do que não ter... Ao defender, bloqueia dano e infecção até absorver 6 de dano físico ou 20 pontos de infecção.";
             case "Escudo aprimorado":
-                return "Escudo de papelão reforçado com placas de ferro. Ao defender, absorve até 7 de dano físico e 25% de infecção. Se acumular 25% de látex, fica inutilizável até ser limpo na base para menos de 25%. Dano físico acumulado: "
-                        + improvedShieldPhysicalDamageTaken + "/7; látex: " + improvedShieldInfectionAbsorbed + "/25%.";
+                return "Escudo de papelão reforçado com placas de ferro. Ao defender, absorve até " + IMPROVED_SHIELD_PHYSICAL_CAPACITY + " de dano físico e " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de infecção. Se acumular " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de látex, fica inutilizável até ser limpo na base para menos de " + IMPROVED_SHIELD_INFECTION_CAPACITY + "%. Dano físico acumulado: "
+                        + improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + "; látex: " + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + "%.";
             case "Cama de algodão":
                 return "Melhor que apenas um simples travesseiro... Ao dormir nela, a energia recuperada pelo dado recebe multiplicador de 1,2x e +2 adicionais; também recupera +2 HP.";
             case "Recipiente":
@@ -6961,7 +6964,7 @@ public final class RpgScreen extends JPanel {
         if (unlockedIdeaCrafts.contains("Escudo aprimorado")) {
             recipes.add(new CraftRecipe("improved_shield", "Escudo aprimorado",
                     "2 Placas de ferro + 1 Escudo de papelão",
-                    "Ao defender, absorve até 7 de dano físico e 25% de infecção. Se acumular 25% de látex, fica inutilizável até ser limpo na base para menos de 25%.",
+                    "Ao defender, absorve até " + IMPROVED_SHIELD_PHYSICAL_CAPACITY + " de dano físico e " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de infecção. Se acumular " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de látex, fica inutilizável até ser limpo na base para menos de " + IMPROVED_SHIELD_INFECTION_CAPACITY + "%.",
                     "Se usando o escudo de papelão como base você pega as placas de ferro e com MUITO esforço, molda elas para cercarem o escudo de papelão",
                     12));
         }
@@ -8675,8 +8678,8 @@ public final class RpgScreen extends JPanel {
     private boolean hasUsableEquippedShield() {
         if ("Escudo aprimorado".equals(equippedShield)) {
             return hasItem("Escudo aprimorado")
-                    && improvedShieldPhysicalDamageTaken < 7
-                    && improvedShieldInfectionAbsorbed < 25;
+                    && improvedShieldPhysicalDamageTaken < IMPROVED_SHIELD_PHYSICAL_CAPACITY
+                    && improvedShieldInfectionAbsorbed < IMPROVED_SHIELD_INFECTION_CAPACITY;
         }
         if ("Escudo de papelão".equals(equippedShield)) {
             return cardboardShieldActive && hasItem("Escudo de papelão")
@@ -10114,25 +10117,25 @@ public final class RpgScreen extends JPanel {
         String breakDescription = "";
 
         if ("Escudo aprimorado".equals(shieldName)) {
-            improvedShieldPhysicalDamageTaken = Math.min(7, improvedShieldPhysicalDamageTaken + physicalAbsorbed);
-            int infectionCapacity = Math.max(0, 25 - improvedShieldInfectionAbsorbed);
+            improvedShieldPhysicalDamageTaken = Math.min(IMPROVED_SHIELD_PHYSICAL_CAPACITY, improvedShieldPhysicalDamageTaken + physicalAbsorbed);
+            int infectionCapacity = Math.max(0, IMPROVED_SHIELD_INFECTION_CAPACITY - improvedShieldInfectionAbsorbed);
             infectionAbsorbed = Math.min(infectionImpact, infectionCapacity);
             improvedShieldInfectionAbsorbed += infectionAbsorbed;
             infectionSpill = infectionImpact - infectionAbsorbed;
-            if (improvedShieldPhysicalDamageTaken >= 7) {
+            if (improvedShieldPhysicalDamageTaken >= IMPROVED_SHIELD_PHYSICAL_CAPACITY) {
                 shieldBroken = true;
                 breakDescription = "As placas de ferro do seu escudo se soltam totalmente danificadas, enquanto a parte de papelão que estava dentro dele está totalmente destruída, você joga ele para longe já que está sem utilidade";
                 removeItem("Escudo aprimorado", 1);
                 improvedShieldPhysicalDamageTaken = 0;
                 improvedShieldInfectionAbsorbed = 0;
-            } else if (improvedShieldInfectionAbsorbed >= 25) {
+            } else if (improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY) {
                 shieldSaturated = true;
                 breakDescription = "Seu escudo está cheio de latex, você o deixa de canto para retirar o latex depois, pois o material dele é bem valioso para jogar fora";
             }
             addEvent("EQUIPAMENTO // Escudo aprimorado recebeu **1 de dano físico** ("
-                    + improvedShieldPhysicalDamageTaken + "/7) durante o PARRY.");
+                    + improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + ") durante o PARRY.");
             addEvent("EQUIPAMENTO // Escudo aprimorado absorveu **" + infectionAbsorbed
-                    + "% de infecção** (" + improvedShieldInfectionAbsorbed + "/25).");
+                    + "% de infecção** (" + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + ").");
         } else {
             int physicalRoom = Math.max(0, 6 - shieldPhysicalDamageAbsorbed);
             physicalAbsorbed = Math.min(1, physicalRoom);
@@ -10596,13 +10599,13 @@ public final class RpgScreen extends JPanel {
         // DEFENDER.
         if (shieldDefendingThisTurn && incoming > 0 && hasUsableEquippedShield()) {
             if ("Escudo aprimorado".equals(equippedShield)) {
-                int shieldRemaining = 25 - improvedShieldInfectionAbsorbed;
+                int shieldRemaining = IMPROVED_SHIELD_INFECTION_CAPACITY - improvedShieldInfectionAbsorbed;
                 int absorbed = Math.min(incoming, Math.max(0, shieldRemaining));
                 improvedShieldInfectionAbsorbed += absorbed;
                 incoming -= absorbed;
                 addEvent("EQUIPAMENTO // Escudo aprimorado absorveu **" + absorbed
-                        + "%** de infecção (" + improvedShieldInfectionAbsorbed + "/25).");
-                if (improvedShieldInfectionAbsorbed >= 25) {
+                        + "%** de infecção (" + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + ").");
+                if (improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY) {
                     equipmentBreakTitle = "EQUIPAMENTO // ESCUDO APRIMORADO SATURADO";
                     equipmentBreakMessage = "Seu escudo está cheio de latex, você o deixa de canto para retirar o latex depois, pois o material dele é bem valioso para jogar fora";
                 }
@@ -10678,13 +10681,13 @@ public final class RpgScreen extends JPanel {
         int remaining = amount;
         if (shieldDefendingThisTurn && hasUsableEquippedShield()) {
             if ("Escudo aprimorado".equals(equippedShield)) {
-                int shieldRoom = 7 - improvedShieldPhysicalDamageTaken;
+                int shieldRoom = IMPROVED_SHIELD_PHYSICAL_CAPACITY - improvedShieldPhysicalDamageTaken;
                 int absorbed = Math.min(remaining, Math.max(0, shieldRoom));
                 improvedShieldPhysicalDamageTaken += absorbed;
                 remaining -= absorbed;
                 addEvent("EQUIPAMENTO // Escudo aprimorado bloqueou **" + absorbed
-                        + "** de dano físico (" + improvedShieldPhysicalDamageTaken + "/7).");
-                if (improvedShieldPhysicalDamageTaken >= 7) {
+                        + "** de dano físico (" + improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + ").");
+                if (improvedShieldPhysicalDamageTaken >= IMPROVED_SHIELD_PHYSICAL_CAPACITY) {
                     String breakMessage = "As placas de ferro do seu escudo se soltam totalmente danificadas, enquanto a parte de papelão que estava dentro dele está totalmente destruída, você joga ele para longe já que está sem utilidade";
                     removeItem("Escudo aprimorado", 1);
                     improvedShieldPhysicalDamageTaken = 0;
