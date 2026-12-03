@@ -96,6 +96,9 @@ public final class RpgScreen extends JPanel {
     private final Set<Integer> activatedCustomButtons = new LinkedHashSet<>();
     private Map<Integer, MapButtonVisibilityRules.Rule> mapButtonVisibilityRules = Map.of();
     private Map<Integer, MapButtonTradeRules.TradeRule> mapButtonTradeRules = Map.of();
+    private Map<Integer, MapReputationRules.ButtonRule> mapButtonReputationRules = Map.of();
+    /** Reputação individual de cada NPC/inimigo personalizado, identificada pelo ID do perfil. */
+    private final Map<String, Integer> mapEnemyReputations = new LinkedHashMap<>();
     private Map<String, Map<Integer, Integer>> mapEnemyNextAbilityRules = Map.of();
     private Map<String, Map<Integer, Boolean>> mapEnemyDefendibleRules = Map.of();
     private Map<String, Map<Integer, MapEnemyAbilityRules.AbilityConfig>> mapEnemyAbilityConfigs = Map.of();
@@ -325,6 +328,8 @@ public final class RpgScreen extends JPanel {
     private CombatMenu combatMenu = CombatMenu.MAIN;
     private CombatOrigin combatOrigin = CombatOrigin.INITIAL_DUCT;
     private String activeEnemyProfileId = "";
+    /** Botão de combate que solicita reputação/destino após a vitória. */
+    private int pendingMapButtonAfterCombatId = -1;
     private String pendingEnemyDeathEnding = "";
 
     private enum CombatOrigin {
@@ -450,6 +455,7 @@ public final class RpgScreen extends JPanel {
         add(createMainColumns(), BorderLayout.CENTER);
         mapButtonVisibilityRules = MapButtonVisibilityRules.load(MapLayout.findGameMapFile());
         mapButtonTradeRules = MapButtonTradeRules.load(MapLayout.findGameMapFile());
+        mapButtonReputationRules = MapReputationRules.loadButtonRules(MapLayout.findGameMapFile());
         mapEnemyNextAbilityRules = MapEnemyAbilityRules.load(MapLayout.findGameMapFile());
         mapEnemyDefendibleRules = MapEnemyAbilityRules.loadDefendibleRules(MapLayout.findGameMapFile());
         mapEnemyAbilityConfigs = MapEnemyAbilityRules.loadAbilityConfigs(MapLayout.findGameMapFile());
@@ -706,6 +712,13 @@ public final class RpgScreen extends JPanel {
         saveStringSet(state, "playerDebuffedStatuses", playerDebuffedStatuses);
         saveStringSet(state, "playerDebuffedSkills", playerDebuffedSkills);
         saveStringSet(state, "defeatedMapEnemyIds", defeatedMapEnemyIds);
+        putSessionValue(state, "enemyReputation.count", mapEnemyReputations.size());
+        int reputationIndex = 0;
+        for (Map.Entry<String, Integer> entry : mapEnemyReputations.entrySet()) {
+            putSessionValue(state, "enemyReputation." + reputationIndex + ".id", entry.getKey());
+            putSessionValue(state, "enemyReputation." + reputationIndex + ".value", entry.getValue());
+            reputationIndex++;
+        }
         putSessionValue(state, "skillBonus.count", permanentSkillBonuses.size());
         int skillBonusIndex = 0;
         for (Map.Entry<String, Integer> entry : permanentSkillBonuses.entrySet()) {
@@ -817,7 +830,8 @@ public final class RpgScreen extends JPanel {
                 || state.containsKey("eventHistory")
                 || state.containsKey("storyTitle")
                 || state.containsKey("room5Visited")
-                || state.containsKey("unlockedIdeaCrafts.count");
+                || state.containsKey("unlockedIdeaCrafts.count")
+                || state.containsKey("enemyReputation.count");
         if (!hasRecognizableProgress) {
             return false;
         }
@@ -1027,6 +1041,14 @@ public final class RpgScreen extends JPanel {
         restoreStringSet(state, "playerDebuffedStatuses", playerDebuffedStatuses);
         restoreStringSet(state, "playerDebuffedSkills", playerDebuffedSkills);
         restoreStringSet(state, "defeatedMapEnemyIds", defeatedMapEnemyIds);
+        mapEnemyReputations.clear();
+        int reputationCount = clamp(sessionInt(state, "enemyReputation.count", 0), 0, 1000);
+        for (int index = 0; index < reputationCount; index++) {
+            String enemyId = state.get("enemyReputation." + index + ".id");
+            if (enemyId == null || enemyId.isBlank()) continue;
+            mapEnemyReputations.put(enemyId,
+                    sessionInt(state, "enemyReputation." + index + ".value", 0));
+        }
         playerDebuffedStatuses.removeIf(status -> !MapLayout.PLAYER_STATS.contains(status));
         playerDebuffedSkills.removeIf(skill -> !MapLayout.SKILLS.contains(skill));
         if (activePlayerDebuffAmount == 0 || playerDebuffTurnsRemaining == 0
@@ -3484,6 +3506,8 @@ public final class RpgScreen extends JPanel {
             if (isOrangeJuiceContainerPickup(button)
                     && !unlockedIdeaCrafts.contains("Suco de laranja"))
                 continue;
+            if (!isMapButtonVisibleByReputation(button))
+                continue;
             int energyCost = mapButtonEnergyCost(button, used);
             String unavailableReason = mapButtonUnavailableReason(button, used);
             boolean requiredItemFailure = isMapButtonBlockedOnlyByRequiredItem(button, used);
@@ -3545,6 +3569,13 @@ public final class RpgScreen extends JPanel {
             if (!mapLayout().connections.contains(
                     new MapLayout.Connection(currentRoom, button.targetRoomId))) {
                 return "O destino não está conectado à sala atual.";
+            }
+            if (!canEnterMapRoom(button.targetRoomId)) {
+                return mapRoomAccessRequirement(button.targetRoomId);
+            }
+        } else if (button.targetRoomId > 0 && button.targetRoomId != currentRoom) {
+            if (mapLayout().room(button.targetRoomId) == null) {
+                return "A sala configurada como destino após a ação não existe no mapa.";
             }
             if (!canEnterMapRoom(button.targetRoomId)) {
                 return mapRoomAccessRequirement(button.targetRoomId);
@@ -3783,12 +3814,14 @@ public final class RpgScreen extends JPanel {
                 setStory("AÇÃO // " + button.label, message);
                 addEvent("BOTÃO // " + button.label + " acionado.");
                 applyMapButtonEffects(button);
+                finishSuccessfulMapButton(button);
                 rebuildRoomOptions();
                 break;
             case MOVE:
                 consumeRoomButtonUse(button);
                 moveToMapRoom(button.targetRoomId, button.text);
                 applyMapButtonEffects(button);
+                applyMapButtonReputation(button);
                 rebuildRoomOptions();
                 break;
             case INVENTORY:
@@ -3813,10 +3846,12 @@ public final class RpgScreen extends JPanel {
                 setStory("INVENTÁRIO // " + button.label, inventoryResult);
                 addEvent("BOTÃO // " + button.label + ": " + inventoryResult);
                 applyMapButtonEffects(button);
+                finishSuccessfulMapButton(button);
                 rebuildRoomOptions();
                 break;
             case COMBAT:
                 consumeRoomButtonUse(button);
+                pendingMapButtonAfterCombatId = button.id;
                 startCustomCombat(button.enemyId, button.text);
                 applyMapButtonEffects(button);
                 rebuildRoomOptions();
@@ -3839,8 +3874,10 @@ public final class RpgScreen extends JPanel {
                 setStory((success ? "TESTE // SUCESSO" : "TESTE // FALHA")
                         + " // " + button.label, outcome + "\n\n" + result);
                 addEvent("BOTÃO // " + button.label + ": " + result);
-                if (success)
+                if (success) {
                     applyMapButtonEffects(button);
+                    finishSuccessfulMapButton(button);
+                }
                 rebuildRoomOptions();
                 break;
             }
@@ -3859,8 +3896,10 @@ public final class RpgScreen extends JPanel {
                 setStory((success ? "TESTE // SUCESSO" : "TESTE // FALHA")
                         + " // " + button.label, outcome + "\n\n" + result);
                 addEvent("BOTÃO // " + button.label + ": " + result);
-                if (success)
+                if (success) {
                     applyMapButtonEffects(button);
+                    finishSuccessfulMapButton(button);
+                }
                 rebuildRoomOptions();
                 break;
             }
@@ -3908,6 +3947,7 @@ public final class RpgScreen extends JPanel {
         setStory("TROCA // " + button.label, message);
         addEvent("TROCA // " + button.label + ": transação concluída.");
         applyMapButtonEffects(button);
+        finishSuccessfulMapButton(button);
         rebuildRoomOptions();
     }
 
@@ -3993,6 +4033,7 @@ public final class RpgScreen extends JPanel {
                 + (found.isEmpty() ? "nenhum item" : found.size() + " item(ns) encontrado(s)")
                 + ". " + testResult);
         applyMapButtonEffects(button);
+        finishSuccessfulMapButton(button);
         rebuildRoomOptions();
     }
 
@@ -4151,9 +4192,14 @@ public final class RpgScreen extends JPanel {
     }
 
     private void moveToMapRoom(int targetRoomId, String customText) {
+        moveToMapRoom(targetRoomId, customText, true);
+    }
+
+    /** requireConnection=false permite ações com destino próprio (ex.: computador/teleporte). */
+    private void moveToMapRoom(int targetRoomId, String customText, boolean requireConnection) {
         MapLayout.Room target = mapLayout().room(targetRoomId);
-        if (target == null || !mapLayout().connections.contains(
-                new MapLayout.Connection(currentRoom, targetRoomId))) {
+        if (target == null || (requireConnection && !mapLayout().connections.contains(
+                new MapLayout.Connection(currentRoom, targetRoomId)))) {
             setStory("NAVEGAÇÃO // DESTINO INVÁLIDO",
                     "A conexão não está mais disponível no mapa aplicado.");
             rebuildRoomOptions();
@@ -8581,6 +8627,8 @@ public final class RpgScreen extends JPanel {
         String enemy = currentEnemyName();
         String customVictoryDialogue = !retreated && combatOrigin == CombatOrigin.CUSTOM_PROFILE
                 ? mapEnemyVictoryDialogues.getOrDefault(activeEnemyProfileId, "") : "";
+        int completedCombatButtonId = pendingMapButtonAfterCombatId;
+        pendingMapButtonAfterCombatId = -1;
         boolean newlyDefeatedMapEnemy = !retreated
                 && combatOrigin == CombatOrigin.CUSTOM_PROFILE
                 && defeatedEnemyId != null && !defeatedEnemyId.isBlank()
@@ -8628,6 +8676,21 @@ public final class RpgScreen extends JPanel {
         }
         updateSituationDisplay();
         rebuildRoomOptions();
+        if (!retreated && completedCombatButtonId > 0) {
+            MapLayout.RoomButton combatButton = findMapButton(completedCombatButtonId);
+            if (combatButton != null) {
+                applyMapButtonReputation(combatButton);
+                if (combatButton.targetRoomId > 0 && combatButton.targetRoomId != currentRoom) {
+                    MapLayout.Room destination = mapLayout().room(combatButton.targetRoomId);
+                    String travelText = result;
+                    if (destination != null) {
+                        travelText += "\n\nApós concluir o combate, você segue para "
+                                + destination.title + ".";
+                    }
+                    moveToMapRoom(combatButton.targetRoomId, travelText, false);
+                }
+            }
+        }
     }
 
     private void consumeKnightStun() {
@@ -9634,7 +9697,60 @@ public final class RpgScreen extends JPanel {
                 && matchesConfiguredHpLimit(config.minEnemyHp, gooEnemyHp, enemy.maxHp, true)
                 && matchesConfiguredHpLimit(config.maxEnemyHp, gooEnemyHp, enemy.maxHp, false)
                 && matchesConfiguredHpLimit(config.minPlayerHp, currentHp, getMaxHp(), true)
-                && matchesConfiguredHpLimit(config.maxPlayerHp, currentHp, getMaxHp(), false);
+                && matchesConfiguredHpLimit(config.maxPlayerHp, currentHp, getMaxHp(), false)
+                && matchesConfiguredReputationLimit(config.minReputation,
+                        mapEnemyReputations.getOrDefault(enemy.id, 0), true)
+                && matchesConfiguredReputationLimit(config.maxReputation,
+                        mapEnemyReputations.getOrDefault(enemy.id, 0), false);
+    }
+
+    private boolean matchesConfiguredReputationLimit(String rawLimit, int reputation, boolean minimum) {
+        if (rawLimit == null || rawLimit.isBlank()) return true;
+        try {
+            int threshold = Integer.parseInt(rawLimit.trim());
+            return minimum ? reputation >= threshold : reputation <= threshold;
+        } catch (NumberFormatException ignored) {
+            return true;
+        }
+    }
+
+    private int getMapEnemyReputation(String enemyId) {
+        return enemyId == null || enemyId.isBlank() ? 0
+                : mapEnemyReputations.getOrDefault(enemyId, 0);
+    }
+
+    private boolean isMapButtonVisibleByReputation(MapLayout.RoomButton button) {
+        MapReputationRules.ButtonRule rule = MapReputationRules.getButtonRule(
+                mapButtonReputationRules, button.id);
+        if (rule.affectedEnemyId == null || rule.affectedEnemyId.isBlank()) return true;
+        return MapReputationRules.isVisibleAtReputation(
+                rule, getMapEnemyReputation(rule.affectedEnemyId));
+    }
+
+    /** Aplica alterações de reputação somente após a ação do botão ser concluída com sucesso. */
+    private void applyMapButtonReputation(MapLayout.RoomButton button) {
+        if (button == null) return;
+        MapReputationRules.ButtonRule rule = MapReputationRules.getButtonRule(
+                mapButtonReputationRules, button.id);
+        if (rule.affectedEnemyId == null || rule.affectedEnemyId.isBlank()) return;
+        if (rule.reputationGiven <= 0 && rule.reputationRemoved <= 0) return;
+        int before = getMapEnemyReputation(rule.affectedEnemyId);
+        int after = MapReputationRules.applySuccessfulUse(rule, before);
+        mapEnemyReputations.put(rule.affectedEnemyId, after);
+        if (after != before) {
+            MapLayout.EnemyDefinition enemy = mapLayout().enemies.get(rule.affectedEnemyId);
+            String name = enemy == null ? rule.affectedEnemyId : enemy.name;
+            addEvent("REPUTAÇÃO // " + name + ": " + before + " → " + after + ".");
+        }
+    }
+
+    /** Executa o destino opcional depois que a ação (e seus efeitos) foi concluída. */
+    private void finishSuccessfulMapButton(MapLayout.RoomButton button) {
+        applyMapButtonReputation(button);
+        if (button != null && button.action != MapLayout.ButtonAction.MOVE
+                && button.targetRoomId > 0 && button.targetRoomId != currentRoom) {
+            moveToMapRoom(button.targetRoomId, "", false);
+        }
     }
 
     /** Registra dano acumulado contra o inimigo enquanto o jogador está agarrado. */

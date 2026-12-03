@@ -28,6 +28,8 @@ public final class MapEnemyAbilityRules {
             "^enemy\\.([A-Za-z0-9_-]+)\\.conversation\\.([A-Za-z][A-Za-z0-9]*)$");
     private static final Pattern BUTTON_ENEMY_PROGRESS_KEY_PATTERN = Pattern.compile(
             "^button\\.([1-9][0-9]*)\\.requiresEnemyDefeated$");
+    private static final Pattern BUTTON_REPUTATION_NPC_KEY_PATTERN = Pattern.compile(
+            "^button\\.([1-9][0-9]*)\\.reputation\\.npc$");
 
     private MapEnemyAbilityRules() { }
 
@@ -37,6 +39,9 @@ public final class MapEnemyAbilityRules {
         public String minPlayerHp = "";
         public String maxEnemyHp = "";
         public String maxPlayerHp = "";
+        /** Condições de reputação do perfil associado à habilidade; em branco = sem limite. */
+        public String minReputation = "";
+        public String maxReputation = "";
         public boolean grabEnabled;
         public String grabStartText = "";
         public String grabHeldText = "";
@@ -114,6 +119,8 @@ public final class MapEnemyAbilityRules {
         setConfigProperty(properties, enemyId, abilityIndex, "minPlayerHp", config.minPlayerHp);
         setConfigProperty(properties, enemyId, abilityIndex, "maxEnemyHp", config.maxEnemyHp);
         setConfigProperty(properties, enemyId, abilityIndex, "maxPlayerHp", config.maxPlayerHp);
+        setConfigProperty(properties, enemyId, abilityIndex, "minReputation", config.minReputation);
+        setConfigProperty(properties, enemyId, abilityIndex, "maxReputation", config.maxReputation);
         setConfigProperty(properties, enemyId, abilityIndex, "grabEnabled",
                 config.grabEnabled ? "true" : "");
         setConfigProperty(properties, enemyId, abilityIndex, "grabStartText", config.grabStartText);
@@ -136,7 +143,7 @@ public final class MapEnemyAbilityRules {
     private static boolean isAdvancedAbilityProperty(String property) {
         return switch (property) {
             case "minEnemyHp", "minPlayerHp", "maxEnemyHp", "maxPlayerHp",
-                    "grabEnabled", "grabStartText", "grabHeldText", "grabReleaseDamage",
+                    "minReputation", "maxReputation", "grabEnabled", "grabStartText", "grabHeldText", "grabReleaseDamage",
                     "grabStartInfection", "grabPerTurnInfection", "cooldownTurns",
                     "usesPerFight", "randomEnabled" -> true;
             default -> false;
@@ -149,6 +156,8 @@ public final class MapEnemyAbilityRules {
             case "minPlayerHp" -> config.minPlayerHp = value;
             case "maxEnemyHp" -> config.maxEnemyHp = value;
             case "maxPlayerHp" -> config.maxPlayerHp = value;
+            case "minReputation" -> config.minReputation = value;
+            case "maxReputation" -> config.maxReputation = value;
             case "grabEnabled" -> config.grabEnabled = Boolean.parseBoolean(value.trim());
             case "grabStartText" -> config.grabStartText = value;
             case "grabHeldText" -> config.grabHeldText = value;
@@ -433,7 +442,9 @@ public final class MapEnemyAbilityRules {
                 .toList().forEach(properties::remove);
         // Também remove requisitos de botões que apontavam para este perfil.
         for (String name : properties.stringPropertyNames()) {
-            if (BUTTON_ENEMY_PROGRESS_KEY_PATTERN.matcher(name).matches()
+            boolean enemyProgressReference = BUTTON_ENEMY_PROGRESS_KEY_PATTERN.matcher(name).matches();
+            boolean reputationNpcReference = BUTTON_REPUTATION_NPC_KEY_PATTERN.matcher(name).matches();
+            if ((enemyProgressReference || reputationNpcReference)
                     && encodedEnemyId.equals(properties.getProperty(name, "").trim())) {
                 properties.remove(name);
             }
