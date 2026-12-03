@@ -1937,14 +1937,14 @@ public final class RpgScreen extends JPanel {
             case "Canivete":
                 return 6;
             case "Chave de fenda":
-                return 6;
+                return 5;
             default:
                 return 4;
         }
     }
 
     private String getWeaponDamageDisplay(String weapon) {
-        return "Chave de fenda".equals(weapon) ? "1d6+1" : "1d" + getWeaponDie(weapon);
+        return "1d" + getWeaponDie(weapon);
     }
 
     private int getWeaponAttackEnergyCost() {
@@ -2713,7 +2713,7 @@ public final class RpgScreen extends JPanel {
             case "Faca":
                 return "Uma faca de laboratório. Arma de combate que causa 1d7 de dano, além do bônus de Força.";
             case "Chave de fenda":
-                return "Uma ferramenta antiga que você usava para concertar as coisas nesse laboratorio. Causa 1d6+1 de dano, além do bônus de Força.";
+                return "Uma ferramenta antiga que você usava para concertar as coisas nesse laboratorio. Causa 1d5 de dano, além do bônus de Força.";
             case "Mini robô":
                 return "É um objeto que deixaram junto com você na hora de acordar, talvez você possa usar para sua propria vantagem. O robô pode atacar, retirar látex do seu corpo e, após aprimoramentos, utilizar itens.";
             case "Canivete":
@@ -8236,7 +8236,9 @@ public final class RpgScreen extends JPanel {
         int damageRoll = rollDie(dieSides);
         int strengthValue = getStatValue("Força");
         int strengthBonus = getStrengthDamageBonus();
-        int weaponFlatBonus = "Chave de fenda".equals(equippedWeapon) ? 1 : 0;
+        // A Chave de fenda usa somente 1d5 como dado próprio; não recebe mais +1 fixo.
+        // O modificador de Força continua sendo aplicado como nas demais armas.
+        int weaponFlatBonus = 0;
         int damageBeforeWeakness = Math.max(0, damageRoll + strengthBonus + weaponFlatBonus);
         int damageAfterWeakness = applyWeaknessDamagePenalty(damageBeforeWeakness);
         int damage = damageAfterWeakness;
@@ -8812,15 +8814,15 @@ public final class RpgScreen extends JPanel {
     private String getRobotAttackDescription() {
         switch (robotAttackModuleLevel) {
             case 1:
-                return "1d4";
+                return "1d4 (1–4)";
             case 2:
-                return "2d2+1";
+                return "2d2 (2–4)";
             case 3:
-                return "1d6+2";
+                return "1d6+2 (3–8)";
             case 4:
-                return "2d4+2";
+                return "1d2+1d4+2 (4–8)";
             default:
-                return "1d2";
+                return "1d2 (1–2)";
         }
     }
 
@@ -8863,17 +8865,17 @@ public final class RpgScreen extends JPanel {
         } else if (robotAttackModuleLevel == 2) {
             int firstDie = rollRobotDie(2, "módulo de ataque V2 - dado 1");
             int secondDie = rollRobotDie(2, "módulo de ataque V2 - dado 2");
-            damage = firstDie + secondDie + 1;
-            calculation = "2d2 (" + firstDie + " + " + secondDie + ") + 1 = " + damage + ".";
+            damage = firstDie + secondDie;
+            calculation = "2d2 (" + firstDie + " + " + secondDie + ") = " + damage + ".";
         } else if (robotAttackModuleLevel == 3) {
             int die = rollRobotDie(6, "módulo de ataque V3");
             damage = die + 2;
             calculation = "1d6 (" + die + ") + 2 = " + damage + ".";
         } else {
-            int firstDie = rollRobotDie(4, "módulo de ataque V4 - dado 1");
-            int secondDie = rollRobotDie(4, "módulo de ataque V4 - dado 2");
+            int firstDie = rollRobotDie(2, "módulo de ataque V4 - dado 1d2");
+            int secondDie = rollRobotDie(4, "módulo de ataque V4 - dado 1d4");
             damage = firstDie + secondDie + 2;
-            calculation = "2d4 (" + firstDie + " + " + secondDie + ") + 2 = " + damage + ".";
+            calculation = "1d2 (" + firstDie + ") + 1d4 (" + secondDie + ") + 2 = " + damage + ".";
         }
 
         String enemyName = combatTargetIsHuman ? "seu oponente"
@@ -9164,16 +9166,16 @@ public final class RpgScreen extends JPanel {
         List<RobotUpgrade> upgrades = new ArrayList<>();
         if (robotAttackModuleLevel == 0) {
             upgrades.add(new RobotUpgrade("attack1", "Módulo de ataque V1",
-                    "5 Grampos de metal", "Dano do robô: 1d4.", 3));
+                    "5 Grampos de metal", "Dano do robô: 1d4 (mín. 1 / máx. 4).", 3));
         } else if (robotAttackModuleLevel == 1) {
             upgrades.add(new RobotUpgrade("attack2", "Módulo de ataque V2",
-                    "1 Placa de ferro", "Dano do robô: 2d2+1.", 5));
+                    "1 Placa de ferro", "Dano do robô: 2d2 (mín. 2 / máx. 4).", 5));
         } else if (robotAttackModuleLevel == 2) {
             upgrades.add(new RobotUpgrade("attack3", "Módulo de ataque V3",
-                    "2 Placas de ferro + 6 Grampos de metal", "Dano do robô: 1d6+2.", 8));
+                    "2 Placas de ferro + 6 Grampos de metal", "Dano do robô: 1d6+2 (mín. 3 / máx. 8).", 8));
         } else if (robotAttackModuleLevel == 3) {
             upgrades.add(new RobotUpgrade("attack4", "Módulo de ataque V4",
-                    "3 Placas de ferro + 1 Peso de academia", "Dano do robô: 2d4+2.", 10));
+                    "3 Placas de ferro + 1 Peso de academia", "Dano do robô: 1d2+1d4+2 (mín. 4 / máx. 8).", 10));
         }
 
         if (robotDisinfectionModuleLevel == 0) {
