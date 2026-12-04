@@ -24,14 +24,10 @@ public final class MapEnemyAbilityRules {
             "^enemy\\.([A-Za-z0-9_-]+)\\.ability\\.(\\d+)\\.([A-Za-z][A-Za-z0-9]*)$");
     private static final Pattern VICTORY_DIALOGUE_KEY_PATTERN = Pattern.compile(
             "^enemy\\.([A-Za-z0-9_-]+)\\.victoryDialogue$");
-    private static final Pattern PAPER_AIRPLANE_MIN_DIE_KEY_PATTERN = Pattern.compile(
-            "^enemy\\.([A-Za-z0-9_-]+)\\.paperAirplaneMinDie$");
     private static final Pattern CONVERSATION_CONFIG_KEY_PATTERN = Pattern.compile(
             "^enemy\\.([A-Za-z0-9_-]+)\\.conversation\\.([A-Za-z][A-Za-z0-9]*)$");
     private static final Pattern BUTTON_ENEMY_PROGRESS_KEY_PATTERN = Pattern.compile(
             "^button\\.([1-9][0-9]*)\\.requiresEnemyDefeated$");
-    private static final Pattern BUTTON_REPUTATION_NPC_KEY_PATTERN = Pattern.compile(
-            "^button\\.([1-9][0-9]*)\\.reputation\\.npc$");
 
     private MapEnemyAbilityRules() { }
 
@@ -41,9 +37,6 @@ public final class MapEnemyAbilityRules {
         public String minPlayerHp = "";
         public String maxEnemyHp = "";
         public String maxPlayerHp = "";
-        /** Condições de reputação do perfil associado à habilidade; em branco = sem limite. */
-        public String minReputation = "";
-        public String maxReputation = "";
         public boolean grabEnabled;
         public String grabStartText = "";
         public String grabHeldText = "";
@@ -54,8 +47,6 @@ public final class MapEnemyAbilityRules {
         public int cooldownTurns;
         /** Zero significa ilimitado durante a luta. */
         public int usesPerFight;
-        /** Se false, a habilidade só pode ser executada por uma regra Próxima habilidade. */
-        public boolean randomEnabled = true;
     }
 
     /** Configuração da ação CONVERSAR contra um perfil de inimigo personalizado. */
@@ -121,8 +112,6 @@ public final class MapEnemyAbilityRules {
         setConfigProperty(properties, enemyId, abilityIndex, "minPlayerHp", config.minPlayerHp);
         setConfigProperty(properties, enemyId, abilityIndex, "maxEnemyHp", config.maxEnemyHp);
         setConfigProperty(properties, enemyId, abilityIndex, "maxPlayerHp", config.maxPlayerHp);
-        setConfigProperty(properties, enemyId, abilityIndex, "minReputation", config.minReputation);
-        setConfigProperty(properties, enemyId, abilityIndex, "maxReputation", config.maxReputation);
         setConfigProperty(properties, enemyId, abilityIndex, "grabEnabled",
                 config.grabEnabled ? "true" : "");
         setConfigProperty(properties, enemyId, abilityIndex, "grabStartText", config.grabStartText);
@@ -137,17 +126,15 @@ public final class MapEnemyAbilityRules {
                 config.cooldownTurns <= 0 ? "" : Integer.toString(config.cooldownTurns));
         setConfigProperty(properties, enemyId, abilityIndex, "usesPerFight",
                 config.usesPerFight <= 0 ? "" : Integer.toString(config.usesPerFight));
-        setConfigProperty(properties, enemyId, abilityIndex, "randomEnabled",
-                config.randomEnabled ? "" : "false");
         write(path, properties);
     }
 
     private static boolean isAdvancedAbilityProperty(String property) {
         return switch (property) {
             case "minEnemyHp", "minPlayerHp", "maxEnemyHp", "maxPlayerHp",
-                    "minReputation", "maxReputation", "grabEnabled", "grabStartText", "grabHeldText", "grabReleaseDamage",
+                    "grabEnabled", "grabStartText", "grabHeldText", "grabReleaseDamage",
                     "grabStartInfection", "grabPerTurnInfection", "cooldownTurns",
-                    "usesPerFight", "randomEnabled" -> true;
+                    "usesPerFight" -> true;
             default -> false;
         };
     }
@@ -158,8 +145,6 @@ public final class MapEnemyAbilityRules {
             case "minPlayerHp" -> config.minPlayerHp = value;
             case "maxEnemyHp" -> config.maxEnemyHp = value;
             case "maxPlayerHp" -> config.maxPlayerHp = value;
-            case "minReputation" -> config.minReputation = value;
-            case "maxReputation" -> config.maxReputation = value;
             case "grabEnabled" -> config.grabEnabled = Boolean.parseBoolean(value.trim());
             case "grabStartText" -> config.grabStartText = value;
             case "grabHeldText" -> config.grabHeldText = value;
@@ -168,7 +153,6 @@ public final class MapEnemyAbilityRules {
             case "grabPerTurnInfection" -> config.grabPerTurnInfection = parseNonNegative(value, 0);
             case "cooldownTurns" -> config.cooldownTurns = parseNonNegative(value, 0);
             case "usesPerFight" -> config.usesPerFight = parseNonNegative(value, 0);
-            case "randomEnabled" -> config.randomEnabled = !"false".equalsIgnoreCase(value.trim());
             default -> { }
         }
     }
@@ -187,6 +171,144 @@ public final class MapEnemyAbilityRules {
 
     private static String abilityConfigKey(String enemyId, int abilityIndex, String property) {
         return "enemy." + encode(enemyId) + ".ability." + abilityIndex + "." + property;
+    }
+
+    /** Configuração de um buff cumulativo, liberado a partir de um dia e sala. */
+    public static final class DayBuffConfig {
+        public int afterDay = 7;
+        /** 0 significa qualquer sala. */
+        public int roomId;
+        public int chancePercent = 100;
+        public int hpBonus;
+        public int damageBonus;
+        /** Bônus em pontos percentuais de infecção. */
+        public int infectionBonusPercent;
+
+        public DayBuffConfig() { }
+
+        public DayBuffConfig(int afterDay, int roomId, int chancePercent,
+                int hpBonus, int damageBonus, int infectionBonusPercent) {
+            this.afterDay = Math.max(1, afterDay);
+            this.roomId = Math.max(0, roomId);
+            this.chancePercent = Math.max(0, Math.min(100, chancePercent));
+            this.hpBonus = Math.max(0, hpBonus);
+            this.damageBonus = Math.max(0, damageBonus);
+            this.infectionBonusPercent = Math.max(0, infectionBonusPercent);
+        }
+
+        @Override public String toString() {
+            return "Após dia " + afterDay + " | "
+                    + (roomId <= 0 ? "qualquer sala" : "sala #" + roomId)
+                    + " | " + chancePercent + "% | HP +" + hpBonus
+                    + " | dano +" + damageBonus + " | infecção +" + infectionBonusPercent + "%";
+        }
+    }
+
+    /** Carrega múltiplos buffs diários independentes de um inimigo. */
+    public static Map<String, java.util.List<DayBuffConfig>> loadDayBuffConfigs(Path mapFile) {
+        Map<String, java.util.List<DayBuffConfig>> result = new LinkedHashMap<>();
+        Path path = sidecar(mapFile);
+        if (path == null || !Files.isRegularFile(path)) return result;
+        Properties properties = read(path);
+        Pattern pattern = Pattern.compile("^enemy\\.([A-Za-z0-9_-]+)\\.dayBuff\\.(\\d+)\\.(day|room|chance|hp|damage|infection)$");
+        Map<String, Map<Integer, DayBuffConfig>> grouped = new LinkedHashMap<>();
+        for (String key : properties.stringPropertyNames()) {
+            Matcher matcher = pattern.matcher(key);
+            if (!matcher.matches()) continue;
+            try {
+                String enemyId = decode(matcher.group(1));
+                int index = Integer.parseInt(matcher.group(2));
+                String property = matcher.group(3);
+                DayBuffConfig config = grouped.computeIfAbsent(enemyId, ignored -> new LinkedHashMap<>())
+                        .computeIfAbsent(index, ignored -> new DayBuffConfig());
+                String raw = properties.getProperty(key, "").trim();
+                int value = parseNonNegative(raw, 0);
+                switch (property) {
+                    case "day" -> config.afterDay = Math.max(1, value);
+                    case "room" -> config.roomId = value;
+                    case "chance" -> config.chancePercent = Math.min(100, value);
+                    case "hp" -> config.hpBonus = value;
+                    case "damage" -> config.damageBonus = value;
+                    case "infection" -> config.infectionBonusPercent = value;
+                    default -> { }
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Uma regra inválida não impede carregar os demais buffs.
+            }
+        }
+        grouped.forEach((enemyId, indexed) -> {
+            java.util.List<DayBuffConfig> values = new java.util.ArrayList<>();
+            indexed.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .forEach(entry -> values.add(entry.getValue()));
+            if (!values.isEmpty()) result.put(enemyId, java.util.List.copyOf(values));
+        });
+        return result;
+    }
+
+    public static java.util.List<DayBuffConfig> getDayBuffConfigs(
+            Map<String, java.util.List<DayBuffConfig>> configs, String enemyId) {
+        if (configs == null || enemyId == null) return java.util.List.of();
+        return configs.getOrDefault(enemyId, java.util.List.of());
+    }
+
+    public static void saveDayBuffConfigs(Path mapFile, String enemyId,
+            java.util.List<DayBuffConfig> configs) throws IOException {
+        if (mapFile == null || enemyId == null || enemyId.isBlank()) return;
+        Path path = sidecar(mapFile);
+        if (path == null) return;
+        Properties properties = read(path);
+        String prefix = "enemy." + encode(enemyId) + ".dayBuff.";
+        properties.stringPropertyNames().stream().filter(key -> key.startsWith(prefix))
+                .toList().forEach(properties::remove);
+        if (configs != null) {
+            int index = 0;
+            for (DayBuffConfig config : configs) {
+                if (config == null) continue;
+                String itemPrefix = prefix + index++ + ".";
+                properties.setProperty(itemPrefix + "day", Integer.toString(Math.max(1, config.afterDay)));
+                properties.setProperty(itemPrefix + "room", Integer.toString(Math.max(0, config.roomId)));
+                properties.setProperty(itemPrefix + "chance", Integer.toString(Math.max(0, Math.min(100, config.chancePercent))));
+                properties.setProperty(itemPrefix + "hp", Integer.toString(Math.max(0, config.hpBonus)));
+                properties.setProperty(itemPrefix + "damage", Integer.toString(Math.max(0, config.damageBonus)));
+                properties.setProperty(itemPrefix + "infection", Integer.toString(Math.max(0, config.infectionBonusPercent)));
+            }
+        }
+        write(path, properties);
+    }
+
+    /** Carrega o cooldown diário definido para cada botão do mapa. */
+    public static Map<Integer, Integer> loadButtonRetryCooldownDays(Path mapFile) {
+        Map<Integer, Integer> result = new LinkedHashMap<>();
+        Path path = sidecar(mapFile);
+        if (path == null || !Files.isRegularFile(path)) return result;
+        Properties properties = read(path);
+        Pattern pattern = Pattern.compile("^button\\.([1-9][0-9]*)\\.retryCooldownDays$");
+        for (String key : properties.stringPropertyNames()) {
+            Matcher matcher = pattern.matcher(key);
+            if (!matcher.matches()) continue;
+            try {
+                int id = Integer.parseInt(matcher.group(1));
+                int days = parseNonNegative(properties.getProperty(key, "0"), 0);
+                if (days > 0) result.put(id, days);
+            } catch (NumberFormatException ignored) { }
+        }
+        return result;
+    }
+
+    public static int getButtonRetryCooldownDays(Path mapFile, int buttonId) {
+        return loadButtonRetryCooldownDays(mapFile).getOrDefault(buttonId, 0);
+    }
+
+    public static void saveButtonRetryCooldownDays(Path mapFile, int buttonId, int days) throws IOException {
+        if (mapFile == null || buttonId <= 0) return;
+        Path path = sidecar(mapFile);
+        if (path == null) return;
+        Properties properties = read(path);
+        String key = "button." + buttonId + ".retryCooldownDays";
+        int safeDays = Math.max(0, days);
+        if (safeDays == 0) properties.remove(key);
+        else properties.setProperty(key, Integer.toString(safeDays));
+        write(path, properties);
     }
 
     /** Carrega as regras de conversa específicas de cada inimigo. */
@@ -362,35 +484,6 @@ public final class MapEnemyAbilityRules {
         write(path, properties);
     }
 
-    /** Mínimo exigido no dado de 1d20 para que o Avião de papel funcione contra este inimigo. */
-    public static int getPaperAirplaneMinDie(Path mapFile, String enemyId) {
-        if (mapFile == null || enemyId == null || enemyId.isBlank()) return 0;
-        Path path = sidecar(mapFile);
-        if (path == null || !Files.isRegularFile(path)) return 0;
-        Properties properties = read(path);
-        String key = "enemy." + encode(enemyId) + ".paperAirplaneMinDie";
-        try {
-            return Math.max(0, Math.min(20, Integer.parseInt(properties.getProperty(key, "0").trim())));
-        } catch (RuntimeException ignored) {
-            return 0;
-        }
-    }
-
-    public static void savePaperAirplaneMinDie(Path mapFile, String enemyId, int minimum)
-            throws IOException {
-        if (mapFile == null || enemyId == null || enemyId.isBlank()) return;
-        Path path = sidecar(mapFile);
-        if (path == null) return;
-        Properties properties = read(path);
-        String key = "enemy." + encode(enemyId) + ".paperAirplaneMinDie";
-        // Remove a chave antiga, que representava reputação incorretamente.
-        properties.remove("enemy." + encode(enemyId) + ".paperAirplaneMinReputation");
-        int safeMinimum = Math.max(0, Math.min(20, minimum));
-        if (safeMinimum == 0) properties.remove(key);
-        else properties.setProperty(key, Integer.toString(safeMinimum));
-        write(path, properties);
-    }
-
     /** Carrega a configuração "Defensível" de cada habilidade. Ausência significa Sim. */
     public static Map<String, Map<Integer, Boolean>> loadDefendibleRules(Path mapFile) {
         Map<String, Map<Integer, Boolean>> result = new LinkedHashMap<>();
@@ -473,9 +566,7 @@ public final class MapEnemyAbilityRules {
                 .toList().forEach(properties::remove);
         // Também remove requisitos de botões que apontavam para este perfil.
         for (String name : properties.stringPropertyNames()) {
-            boolean enemyProgressReference = BUTTON_ENEMY_PROGRESS_KEY_PATTERN.matcher(name).matches();
-            boolean reputationNpcReference = BUTTON_REPUTATION_NPC_KEY_PATTERN.matcher(name).matches();
-            if ((enemyProgressReference || reputationNpcReference)
+            if (BUTTON_ENEMY_PROGRESS_KEY_PATTERN.matcher(name).matches()
                     && encodedEnemyId.equals(properties.getProperty(name, "").trim())) {
                 properties.remove(name);
             }

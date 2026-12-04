@@ -74,6 +74,14 @@ public final class RpgScreen extends JPanel {
     private static final Color ENERGY_COLOR = new Color(70, 175, 255);
     private static final Color INFECTION_COLOR = new Color(225, 175, 55);
     private static final int MAX_LOG_CHARACTERS = 40_000;
+    private static final int CARDBOARD_SHIELD_PHYSICAL_CAPACITY = 6;
+    private static final int CARDBOARD_SHIELD_INFECTION_CAPACITY = 20;
+    private static final int IRON_SHIELD_PHYSICAL_CAPACITY = 12;
+    private static final int IRON_SHIELD_INFECTION_CAPACITY = 35;
+    private static final int CARDBOARD_CHESTPLATE_PHYSICAL_CAPACITY = 5;
+    private static final int CARDBOARD_CHESTPLATE_INFECTION_CAPACITY = 20;
+    private static final int IMPROVISED_ARMOR_PHYSICAL_CAPACITY = 2;
+    private static final int IMPROVISED_ARMOR_INFECTION_CAPACITY = 15;
     private static final float FONT_SCALE = 1.20f;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final Pattern BOLD_MARKUP = Pattern.compile("\\*\\*(.+?)\\*\\*|\\*(.+?)\\*", Pattern.DOTALL);
@@ -95,16 +103,19 @@ public final class RpgScreen extends JPanel {
     /** Botões que já foram acionados, inclusive os de uso ilimitado. */
     private final Set<Integer> activatedCustomButtons = new LinkedHashSet<>();
     private Map<Integer, MapButtonVisibilityRules.Rule> mapButtonVisibilityRules = Map.of();
+    /** Regras de custo e recompensa das trocas configuradas nos botões do mapa. */
     private Map<Integer, MapButtonTradeRules.TradeRule> mapButtonTradeRules = Map.of();
-    private Map<Integer, MapReputationRules.ButtonRule> mapButtonReputationRules = Map.of();
-    /** Testes de atributo opcionais executados antes de qualquer ação de botão. */
-    private Map<Integer, MapButtonStatusCheckRules.Rule> mapButtonStatusCheckRules = Map.of();
-    /** Reputação individual de cada NPC/inimigo personalizado, identificada pelo ID do perfil. */
-    private final Map<String, Integer> mapEnemyReputations = new LinkedHashMap<>();
     private Map<String, Map<Integer, Integer>> mapEnemyNextAbilityRules = Map.of();
     private Map<String, Map<Integer, Boolean>> mapEnemyDefendibleRules = Map.of();
     private Map<String, Map<Integer, MapEnemyAbilityRules.AbilityConfig>> mapEnemyAbilityConfigs = Map.of();
-    private Map<String, Integer> mapEnemyPaperAirplaneMinDice = Map.of();
+    private Map<String, List<MapEnemyAbilityRules.DayBuffConfig>> mapEnemyDayBuffConfigs = Map.of();
+    private Map<Integer, Integer> mapButtonRetryCooldownDays = Map.of();
+    /** Cooldown em dias aplicado quando um botão é acionado. */
+    private Map<Integer, Integer> mapButtonUseCooldownDays = Map.of();
+    private final Map<Integer, Integer> customButtonUseCooldownUntilDay = new LinkedHashMap<>();
+    private final Set<String> activeMapEnemyDayBuffKeys = new LinkedHashSet<>();
+    private final Map<String, Integer> lastMapEnemyDayBuffRollDays = new LinkedHashMap<>();
+    private final Map<Integer, Integer> customButtonNextAttemptDay = new LinkedHashMap<>();
     private Map<String, String> mapEnemyVictoryDialogues = Map.of();
     private Map<String, MapEnemyAbilityRules.ConversationConfig> mapEnemyConversationConfigs = Map.of();
     /** Requisitos dos botões ligados à derrota de perfis de inimigos personalizados. */
@@ -197,12 +208,6 @@ public final class RpgScreen extends JPanel {
     private boolean secondRoomRandomGooPending;
     private boolean secondRoomRandomKnightPending;
     private int lastKnightRandomEncounterDay = -100;
-    /** Próximo dia em que a gosma de evento pode ser agendada após uma derrota. */
-    private int nextProgressionGooEncounterDay;
-    /** Próximo dia em que o Knight de evento pode ser agendado após uma derrota. */
-    private int nextProgressionKnightEncounterDay;
-    /** Distingue o Knight de evento do Knight da progressão principal. */
-    private boolean progressionKnightEncounterActive;
     private boolean room5Visited;
     private boolean room5WarehouseVisited;
     private boolean room5SmallCratesSearched;
@@ -227,9 +232,13 @@ public final class RpgScreen extends JPanel {
     private int robotAttackModuleLevel;
     private int robotDisinfectionModuleLevel;
     private int robotLatexStorageLevel;
+    private int robotRefrigerationModuleLevel;
     private boolean robotItemModuleUnlocked;
     private int robotStoredLatex;
     private int robotTurnCount;
+    private int robotOverheat = 1;
+    private int robotTotalUpgrades;
+    private boolean robotBroken;
 
     // Progressão por dias, ideias e receitas desbloqueadas.
     private int currentDay = 1;
@@ -239,7 +248,15 @@ public final class RpgScreen extends JPanel {
     private int temporaryMaxEnergyBonusExpiresDay;
     private int room5WarehouseCrateSearches;
     private int room5WarehouseBoxDisassemblies;
-    private int gymWeightUses;
+    private int gymWeightUses; // contador legado, conservado apenas para migrar saves antigos
+    private int gymEnergyGainPoints;
+    private int gymTrainingUsesProgress;
+    /** Quantas sessões de treino foram feitas no dia registrado. */
+    private int gymTrainingUsesToday;
+    private int gymTrainingTrackedDay = 1;
+    /** Dia em que o jogador ainda estará descansando após treinar 2+ vezes no dia anterior. */
+    private int gymRecoveryBlockedDay;
+    private boolean gymStrengthBonusGranted;
     private int lastIdeaDay = -100;
     private int ideaDifficulty = 10;
     private final Set<String> unlockedIdeaCrafts = new LinkedHashSet<>();
@@ -258,9 +275,6 @@ public final class RpgScreen extends JPanel {
     private int shieldInfectionAbsorbed;
     private int improvedShieldPhysicalDamageTaken;
     private int improvedShieldInfectionAbsorbed;
-    /** Durabilidade física e capacidade de absorção do escudo reforçado com ferro. */
-    private static final int IMPROVED_SHIELD_PHYSICAL_CAPACITY = 12;
-    private static final int IMPROVED_SHIELD_INFECTION_CAPACITY = 35;
     private boolean shieldDefendingThisTurn;
 
     // Teste de exaustão separado, depois do turno da gosma.
@@ -280,7 +294,6 @@ public final class RpgScreen extends JPanel {
     private JLabel hpValue;
     private JLabel energyValue;
     private JLabel infectionValue;
-    private JLabel conditionLabel;
 
     private boolean ductsChecked;
     private boolean documentsChecked;
@@ -303,6 +316,10 @@ public final class RpgScreen extends JPanel {
     private boolean gooAttachedThisTurn;
     private boolean gooBonusNextGrab;
     private boolean defendingThisTurn;
+    /** Acréscimo acumulado do custo dos próximos ataques durante a luta atual. */
+    private int combatAttackCostIncrease;
+    /** Marca se a ação que acabou de terminar foi um ataque do jogador. */
+    private boolean combatAttackActionThisTurn;
     private int gooEnemyHp = 14;
     private int gooDamageSinceAttachment;
     private boolean knightGrabbed;
@@ -331,14 +348,26 @@ public final class RpgScreen extends JPanel {
     private boolean customEnemyGrabActive;
     private int customEnemyGrabAbilityIndex = -1;
     private int customEnemyGrabDamageTaken;
+    /** Leituras feitas no livro atual (3 na primeira cópia, 5 na segunda). */
     private int medicineBookReadProgress;
+    /** Bônus permanente já recebido dos dois livros, limitado a +2. */
     private int medicineBookBonus;
+    /** Total de cópias de Livro de medicina já obtidas durante a campanha. */
+    private int medicineBooksAcquired;
+    /** Livros adicionais obtidos depois de Medicina +1, ainda disponíveis para leitura de Inteligência. */
+    private int medicineBooksAvailableForIntelligence;
+    /** Exemplares já lidos que continuam no inventário e podem ser desmontados em páginas. */
+    private int medicineBooksReadAndKept;
+    /** Quantidade de livros completos lidos para ganhar +1 de Inteligência (limite 5). */
+    private int intelligenceBooksRead;
+    /** Impede conceder novamente o ponto de Inteligência ao restaurar uma campanha. */
+    private boolean intelligenceBookBonusGranted;
+    /** Primeiro livro concluído: metade do bônus de Medicina já foi estudada. */
+    private boolean medicineBookHalfProgress;
     private boolean combatTargetIsHuman;
     private CombatMenu combatMenu = CombatMenu.MAIN;
     private CombatOrigin combatOrigin = CombatOrigin.INITIAL_DUCT;
     private String activeEnemyProfileId = "";
-    /** Botão de combate que solicita reputação/destino após a vitória. */
-    private int pendingMapButtonAfterCombatId = -1;
     private String pendingEnemyDeathEnding = "";
 
     private enum CombatOrigin {
@@ -448,7 +477,7 @@ public final class RpgScreen extends JPanel {
         }
         this.character = character;
         this.closeAction = closeAction;
-        playExplorationMusic();
+        AudioManager.playExplorationMusic();
 
         currentHp = character.maxHp;
         currentEnergy = getMaxEnergy();
@@ -464,12 +493,12 @@ public final class RpgScreen extends JPanel {
         add(createMainColumns(), BorderLayout.CENTER);
         mapButtonVisibilityRules = MapButtonVisibilityRules.load(MapLayout.findGameMapFile());
         mapButtonTradeRules = MapButtonTradeRules.load(MapLayout.findGameMapFile());
-        mapButtonReputationRules = MapReputationRules.loadButtonRules(MapLayout.findGameMapFile());
-        mapButtonStatusCheckRules = MapButtonStatusCheckRules.load(MapLayout.findGameMapFile());
         mapEnemyNextAbilityRules = MapEnemyAbilityRules.load(MapLayout.findGameMapFile());
         mapEnemyDefendibleRules = MapEnemyAbilityRules.loadDefendibleRules(MapLayout.findGameMapFile());
         mapEnemyAbilityConfigs = MapEnemyAbilityRules.loadAbilityConfigs(MapLayout.findGameMapFile());
-        mapEnemyPaperAirplaneMinDice = loadMapEnemyPaperAirplaneMinDice();
+        mapEnemyDayBuffConfigs = MapEnemyAbilityRules.loadDayBuffConfigs(MapLayout.findGameMapFile());
+        mapButtonRetryCooldownDays = MapEnemyAbilityRules.loadButtonRetryCooldownDays(MapLayout.findGameMapFile());
+        mapButtonUseCooldownDays = MapButtonUseCooldownRules.load(MapLayout.findGameMapFile());
         mapEnemyVictoryDialogues = MapEnemyAbilityRules.loadVictoryDialogues(
                 MapLayout.findGameMapFile());
         mapEnemyConversationConfigs = MapEnemyAbilityRules.loadConversationConfigs(
@@ -608,13 +637,14 @@ public final class RpgScreen extends JPanel {
                 "touchedGoo", "inCombat", "enemyTurnPending", "gameOver", "gooEnemyDefeated",
                 "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
                 "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
-                "progressionKnightEncounterActive",
                 "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
                 "room5ComputerCollected", "room5ComputerBroken", "room5BackupComputerFound",
                 "room5BackupComputerAttempted",
                 "baseComputerConnected", "computerFilesViewed", "computerTrainingWatched", "computerTraining2Found",
                 "computerTraining2Watched", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
-                "robotTurnPending", "robotItemModuleUnlocked",
+                "robotTurnPending", "robotItemModuleUnlocked", "robotBroken",
+                "medicineBookHalfProgress", "gymStrengthBonusGranted", "intelligenceBookBonusGranted",
+                "combatAttackActionThisTurn",
                 "gooAttached", "gooAttachedToFoot", "gooAttachedThisTurn", "gooBonusNextGrab",
                 "defendingThisTurn", "persistentRerollAvailable",
                 "combatTargetIsHuman", "knightGrabbed", "knightPrecisionAgilityPenalty",
@@ -642,7 +672,8 @@ public final class RpgScreen extends JPanel {
                 "configuredEnemyActionBonus", "configuredEnemyForcedAbilityIndex",
                 "customEnemyTurnCounter", "customEnemyGrabAbilityIndex", "customEnemyGrabDamageTaken", "activePlayerDebuffAmount",
                 "playerDebuffTurnsRemaining", "medicineBookReadProgress",
-                "medicineBookBonus",
+                "medicineBookBonus", "medicineBooksAcquired", "medicineBooksAvailableForIntelligence",
+                "medicineBooksReadAndKept", "intelligenceBooksRead", "combatAttackCostIncrease",
                 "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus",
                 "knightStunTurns",
                 "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
@@ -650,10 +681,12 @@ public final class RpgScreen extends JPanel {
                 "permanentMaxHpBonus", "permanentMaxEnergyBonus",
                 "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
                 "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses",
+                "gymEnergyGainPoints", "gymTrainingUsesProgress",
+                "gymTrainingUsesToday", "gymTrainingTrackedDay", "gymRecoveryBlockedDay",
                 "autocontrolTrainingProgress",
                 "robotAttackModuleLevel", "robotDisinfectionModuleLevel", "robotLatexStorageLevel",
-                "robotStoredLatex", "robotTurnCount", "lastKnightRandomEncounterDay",
-                "nextProgressionGooEncounterDay", "nextProgressionKnightEncounterDay"
+                "robotRefrigerationModuleLevel", "robotStoredLatex", "robotTurnCount",
+                "robotOverheat", "robotTotalUpgrades", "lastKnightRandomEncounterDay"
         };
         for (String field : integerFields) {
             try {
@@ -687,6 +720,28 @@ public final class RpgScreen extends JPanel {
         int activatedButtonIndex = 0;
         for (Integer buttonId : activatedCustomButtons) {
             putSessionValue(state, "activatedCustomButton." + activatedButtonIndex++, buttonId);
+        }
+        putSessionValue(state, "customButtonCooldown.count", customButtonNextAttemptDay.size());
+        int cooldownIndex = 0;
+        for (Map.Entry<Integer, Integer> entry : customButtonNextAttemptDay.entrySet()) {
+            putSessionValue(state, "customButtonCooldown." + cooldownIndex + ".id", entry.getKey());
+            putSessionValue(state, "customButtonCooldown." + cooldownIndex + ".day", entry.getValue());
+            cooldownIndex++;
+        }
+        putSessionValue(state, "customButtonUseCooldown.count", customButtonUseCooldownUntilDay.size());
+        int useCooldownIndex = 0;
+        for (Map.Entry<Integer, Integer> entry : customButtonUseCooldownUntilDay.entrySet()) {
+            putSessionValue(state, "customButtonUseCooldown." + useCooldownIndex + ".id", entry.getKey());
+            putSessionValue(state, "customButtonUseCooldown." + useCooldownIndex + ".day", entry.getValue());
+            useCooldownIndex++;
+        }
+        saveStringSet(state, "activeMapEnemyDayBuffs", activeMapEnemyDayBuffKeys);
+        putSessionValue(state, "mapEnemyDayBuffRoll.count", lastMapEnemyDayBuffRollDays.size());
+        int dailyBuffRollIndex = 0;
+        for (Map.Entry<String, Integer> entry : lastMapEnemyDayBuffRollDays.entrySet()) {
+            putSessionValue(state, "mapEnemyDayBuffRoll." + dailyBuffRollIndex + ".key", entry.getKey());
+            putSessionValue(state, "mapEnemyDayBuffRoll." + dailyBuffRollIndex + ".day", entry.getValue());
+            dailyBuffRollIndex++;
         }
         putSessionValue(state, "customEnemyAbilityState.count", customEnemyAbilityUses.size());
         int abilityStateIndex = 0;
@@ -725,13 +780,6 @@ public final class RpgScreen extends JPanel {
         saveStringSet(state, "playerDebuffedStatuses", playerDebuffedStatuses);
         saveStringSet(state, "playerDebuffedSkills", playerDebuffedSkills);
         saveStringSet(state, "defeatedMapEnemyIds", defeatedMapEnemyIds);
-        putSessionValue(state, "enemyReputation.count", mapEnemyReputations.size());
-        int reputationIndex = 0;
-        for (Map.Entry<String, Integer> entry : mapEnemyReputations.entrySet()) {
-            putSessionValue(state, "enemyReputation." + reputationIndex + ".id", entry.getKey());
-            putSessionValue(state, "enemyReputation." + reputationIndex + ".value", entry.getValue());
-            reputationIndex++;
-        }
         putSessionValue(state, "skillBonus.count", permanentSkillBonuses.size());
         int skillBonusIndex = 0;
         for (Map.Entry<String, Integer> entry : permanentSkillBonuses.entrySet()) {
@@ -819,6 +867,22 @@ public final class RpgScreen extends JPanel {
             int buttonId = sessionInt(state, "activatedCustomButton." + index, 0);
             if (findMapButton(buttonId) != null) activatedCustomButtons.add(buttonId);
         }
+        customButtonNextAttemptDay.clear();
+        int cooldownCount = clamp(sessionInt(state, "customButtonCooldown.count", 0), 0, 10000);
+        for (int index = 0; index < cooldownCount; index++) {
+            int buttonId = sessionInt(state, "customButtonCooldown." + index + ".id", 0);
+            int nextDay = sessionInt(state, "customButtonCooldown." + index + ".day", 0);
+            if (buttonId > 0 && nextDay > 0 && findMapButton(buttonId) != null)
+                customButtonNextAttemptDay.put(buttonId, nextDay);
+        }
+        customButtonUseCooldownUntilDay.clear();
+        int useCooldownCount = clamp(sessionInt(state, "customButtonUseCooldown.count", 0), 0, 10000);
+        for (int index = 0; index < useCooldownCount; index++) {
+            int buttonId = sessionInt(state, "customButtonUseCooldown." + index + ".id", 0);
+            int nextDay = sessionInt(state, "customButtonUseCooldown." + index + ".day", 0);
+            if (buttonId > 0 && nextDay > 0 && findMapButton(buttonId) != null)
+                customButtonUseCooldownUntilDay.put(buttonId, nextDay);
+        }
     }
 
     private <T extends Enum<T>> T sessionEnum(Map<String, String> state, String key,
@@ -843,8 +907,7 @@ public final class RpgScreen extends JPanel {
                 || state.containsKey("eventHistory")
                 || state.containsKey("storyTitle")
                 || state.containsKey("room5Visited")
-                || state.containsKey("unlockedIdeaCrafts.count")
-                || state.containsKey("enemyReputation.count");
+                || state.containsKey("unlockedIdeaCrafts.count");
         if (!hasRecognizableProgress) {
             return false;
         }
@@ -867,13 +930,14 @@ public final class RpgScreen extends JPanel {
                 "touchedGoo", "inCombat", "enemyTurnPending", "gameOver", "gooEnemyDefeated",
                 "firstWeekWakeMessageShown", "firstMonthWakeMessageShown",
                 "secondRoomRandomGooPending", "secondRoomRandomKnightPending",
-                "progressionKnightEncounterActive",
                 "room5Visited", "room5WarehouseVisited", "room5SmallCratesSearched",
                 "room5ComputerCollected", "room5ComputerBroken", "room5BackupComputerFound",
                 "room5BackupComputerAttempted",
                 "baseComputerConnected", "computerFilesViewed", "computerTrainingWatched", "computerTraining2Found",
                 "computerTraining2Watched", "room5ActionTaken", "room5LatexInfectionCause", "gymWeightUpgradePending",
-                "robotTurnPending", "robotItemModuleUnlocked",
+                "robotTurnPending", "robotItemModuleUnlocked", "robotBroken",
+                "medicineBookHalfProgress", "gymStrengthBonusGranted", "intelligenceBookBonusGranted",
+                "combatAttackActionThisTurn",
                 "gooAttached", "gooAttachedToFoot", "gooAttachedThisTurn", "gooBonusNextGrab",
                 "defendingThisTurn", "persistentRerollAvailable",
                 "combatTargetIsHuman", "knightGrabbed", "knightPrecisionAgilityPenalty",
@@ -902,7 +966,8 @@ public final class RpgScreen extends JPanel {
                 "configuredEnemyActionBonus", "configuredEnemyForcedAbilityIndex",
                 "customEnemyTurnCounter", "customEnemyGrabAbilityIndex", "customEnemyGrabDamageTaken", "activePlayerDebuffAmount",
                 "playerDebuffTurnsRemaining", "medicineBookReadProgress",
-                "medicineBookBonus",
+                "medicineBookBonus", "medicineBooksAcquired", "medicineBooksAvailableForIntelligence",
+                "medicineBooksReadAndKept", "intelligenceBooksRead", "combatAttackCostIncrease",
                 "lastOrangeTreeCollectionDay", "knightGrabDamage", "knightLastGrabInfection", "knightChargeBonus",
                 "knightStunTurns",
                 "fourthRoomBoxAttempts", "fourthRoomLootCollected", "fourthRoomForceDifficulty",
@@ -910,10 +975,12 @@ public final class RpgScreen extends JPanel {
                 "permanentMaxHpBonus", "permanentMaxEnergyBonus",
                 "temporaryMaxEnergyBonus", "temporaryMaxEnergyBonusExpiresDay",
                 "room5WarehouseCrateSearches", "room5WarehouseBoxDisassemblies", "gymWeightUses",
+                "gymEnergyGainPoints", "gymTrainingUsesProgress",
+                "gymTrainingUsesToday", "gymTrainingTrackedDay", "gymRecoveryBlockedDay",
                 "autocontrolTrainingProgress",
                 "robotAttackModuleLevel", "robotDisinfectionModuleLevel", "robotLatexStorageLevel",
-                "robotStoredLatex", "robotTurnCount", "lastKnightRandomEncounterDay",
-                "nextProgressionGooEncounterDay", "nextProgressionKnightEncounterDay"
+                "robotRefrigerationModuleLevel", "robotStoredLatex", "robotTurnCount",
+                "robotOverheat", "robotTotalUpgrades", "lastKnightRandomEncounterDay"
         };
         for (String field : integerFields) {
             try {
@@ -962,16 +1029,54 @@ public final class RpgScreen extends JPanel {
         room5WarehouseCrateSearches = clamp(room5WarehouseCrateSearches, 0, 999);
         room5WarehouseBoxDisassemblies = clamp(room5WarehouseBoxDisassemblies, 0, 5);
         gymWeightUses = clamp(gymWeightUses, 0, 4);
+        // Não existe limite de progressão para o peso. Mantém apenas a proteção
+        // contra valores negativos ao restaurar saves antigos ou editados.
+        gymEnergyGainPoints = Math.max(0, gymEnergyGainPoints);
+        gymTrainingUsesProgress = clamp(gymTrainingUsesProgress, 0,
+                gymWeightUsesRequired(gymEnergyGainPoints) - 1);
+        gymTrainingUsesToday = clamp(gymTrainingUsesToday, 0, 1000);
+        if (!state.containsKey("gymTrainingTrackedDay")) {
+            gymTrainingTrackedDay = currentDay;
+            gymTrainingUsesToday = 0;
+        } else {
+            gymTrainingTrackedDay = Math.max(1, gymTrainingTrackedDay);
+            if (gymTrainingTrackedDay != currentDay) {
+                gymTrainingTrackedDay = currentDay;
+                gymTrainingUsesToday = 0;
+            }
+        }
+        gymRecoveryBlockedDay = Math.max(0, gymRecoveryBlockedDay);
+        // O peso deixou de quebrar e não concede mais escolha de bônus de atributo.
+        gymWeightUses = 0;
         robotAttackModuleLevel = clamp(robotAttackModuleLevel, 0, 4);
         robotDisinfectionModuleLevel = clamp(robotDisinfectionModuleLevel, 0, 3);
         robotLatexStorageLevel = clamp(robotLatexStorageLevel, 0, 3);
+        robotRefrigerationModuleLevel = clamp(robotRefrigerationModuleLevel, 0, 2);
         robotStoredLatex = clamp(robotStoredLatex, 0, getRobotLatexCapacity());
         robotTurnCount = Math.max(0, robotTurnCount);
+        robotOverheat = clamp(robotOverheat, 0, 100);
+        if (!state.containsKey("robotTotalUpgrades")) {
+            robotTotalUpgrades = robotAttackModuleLevel + robotDisinfectionModuleLevel
+                    + robotLatexStorageLevel + robotRefrigerationModuleLevel
+                    + (robotItemModuleUnlocked ? 1 : 0);
+        }
+        robotTotalUpgrades = Math.max(0, robotTotalUpgrades);
+        robotBroken = robotBroken || robotOverheat >= 100;
         configuredEnemyActionBonus = clamp(configuredEnemyActionBonus, 0, 999);
         activePlayerDebuffAmount = clamp(activePlayerDebuffAmount, 0, 999);
         playerDebuffTurnsRemaining = clamp(playerDebuffTurnsRemaining, 0, 999);
-        medicineBookBonus = clamp(medicineBookBonus, 0, 9999);
-        medicineBookReadProgress = clamp(medicineBookReadProgress, 0, 2);
+        // A regra atual limita o bônus dos livros a um único ponto. Saves antigos
+        // que receberam +2 na regra anterior são migrados para o novo máximo.
+        medicineBookBonus = normalizeMedicineBookBonus(medicineBookBonus);
+        if (medicineBookBonus >= 1) {
+            medicineBookHalfProgress = false;
+            medicineBookReadProgress = 0;
+        } else {
+            medicineBookReadProgress = medicineBookHalfProgress
+                    ? clamp(medicineBookReadProgress, 0, 4)
+                    : clamp(medicineBookReadProgress, 0, 2);
+        }
+        combatAttackCostIncrease = Math.max(0, combatAttackCostIncrease);
         temporaryMaxEnergyBonus = Math.max(0, temporaryMaxEnergyBonus);
         temporaryMaxEnergyBonusExpiresDay = Math.max(0, temporaryMaxEnergyBonusExpiresDay);
         currentHp = clamp(sessionInt(state, "currentHp", character.maxHp), 0, getMaxHp());
@@ -1016,6 +1121,8 @@ public final class RpgScreen extends JPanel {
                     + "Sua campanha foi restaurada com o progresso, inventário e descobertas preservados.";
         }
 
+        boolean legacyGymWeightWasBroken = gymWeightUpgradePending;
+        gymWeightUpgradePending = false;
         inventory.clear();
         int itemCount = clamp(sessionInt(state, "inventory.count", 0), 0, 500);
         for (int index = 0; index < itemCount; index++) {
@@ -1024,6 +1131,40 @@ public final class RpgScreen extends JPanel {
             if (itemName != null && !itemName.isBlank() && amount > 0) {
                 inventory.put(itemName, amount);
             }
+        }
+        // Saves antigos podiam consumir/quebrar o peso após cinco sessões. A nova
+        // regra mantém o equipamento, então devolvemos uma unidade nos saves que
+        // estavam aguardando a antiga escolha de atributo após a quebra.
+        if (legacyGymWeightWasBroken && inventory.getOrDefault("Peso de academia", 0) <= 0)
+            inventory.put("Peso de academia", 1);
+        // Migração de campanhas antigas: cada bônus já concluído representa uma
+        // cópia lida e consumida; somamos também as cópias ainda no inventário.
+        int booksStillInInventory = inventory.getOrDefault("Livro de medicina", 0);
+        if (!state.containsKey("medicineBooksAcquired")) {
+            medicineBooksAcquired = Math.max(medicineBookBonus, booksStillInInventory);
+        } else {
+            medicineBooksAcquired = Math.max(medicineBooksAcquired, booksStillInInventory);
+        }
+        medicineBooksAcquired = clamp(medicineBooksAcquired, 0, 999);
+        if (!state.containsKey("intelligenceBooksRead")) {
+            intelligenceBooksRead = medicineBookBonus >= 1 ? 2 : medicineBookHalfProgress ? 1 : 0;
+        }
+        intelligenceBooksRead = clamp(intelligenceBooksRead, 0, 5);
+        if (!state.containsKey("medicineBooksAvailableForIntelligence")) {
+            medicineBooksAvailableForIntelligence = medicineBookBonus >= 1
+                    ? Math.max(0, Math.min(booksStillInInventory, medicineBooksAcquired - 2)) : 0;
+        }
+        medicineBooksReadAndKept = clamp(medicineBooksReadAndKept, 0, booksStillInInventory);
+        if (!state.containsKey("medicineBooksReadAndKept")) {
+            medicineBooksReadAndKept = medicineBookBonus >= 1
+                    ? Math.min(2, booksStillInInventory) : 0;
+        }
+        medicineBooksAvailableForIntelligence = clamp(
+                medicineBooksAvailableForIntelligence, 0,
+                Math.max(0, booksStillInInventory - medicineBooksReadAndKept));
+        if (!state.containsKey("medicineBooksAvailableForIntelligence") && medicineBookBonus >= 1) {
+            medicineBooksAvailableForIntelligence = Math.max(0,
+                    booksStillInInventory - medicineBooksReadAndKept);
         }
         orangeJuiceRecoveryValues.clear();
         int juiceCount = clamp(sessionInt(state, "orangeJuiceRecovery.count", 0), 0, 20);
@@ -1054,13 +1195,14 @@ public final class RpgScreen extends JPanel {
         restoreStringSet(state, "playerDebuffedStatuses", playerDebuffedStatuses);
         restoreStringSet(state, "playerDebuffedSkills", playerDebuffedSkills);
         restoreStringSet(state, "defeatedMapEnemyIds", defeatedMapEnemyIds);
-        mapEnemyReputations.clear();
-        int reputationCount = clamp(sessionInt(state, "enemyReputation.count", 0), 0, 1000);
-        for (int index = 0; index < reputationCount; index++) {
-            String enemyId = state.get("enemyReputation." + index + ".id");
-            if (enemyId == null || enemyId.isBlank()) continue;
-            mapEnemyReputations.put(enemyId,
-                    sessionInt(state, "enemyReputation." + index + ".value", 0));
+        restoreStringSet(state, "activeMapEnemyDayBuffs", activeMapEnemyDayBuffKeys);
+        lastMapEnemyDayBuffRollDays.clear();
+        int dailyBuffRollCount = clamp(sessionInt(state, "mapEnemyDayBuffRoll.count", 0), 0, 10000);
+        for (int index = 0; index < dailyBuffRollCount; index++) {
+            String key = state.get("mapEnemyDayBuffRoll." + index + ".key");
+            int day = sessionInt(state, "mapEnemyDayBuffRoll." + index + ".day", 0);
+            if (key != null && !key.isBlank() && day > 0)
+                lastMapEnemyDayBuffRollDays.put(key, day);
         }
         playerDebuffedStatuses.removeIf(status -> !MapLayout.PLAYER_STATS.contains(status));
         playerDebuffedSkills.removeIf(skill -> !MapLayout.SKILLS.contains(skill));
@@ -1106,6 +1248,14 @@ public final class RpgScreen extends JPanel {
                 permanentStatBonuses.put(statName, bonus);
             }
         }
+        if (!state.containsKey("gymStrengthBonusGranted")
+                && permanentStatBonuses.getOrDefault("Força", 0) > 0) {
+            gymStrengthBonusGranted = true;
+        }
+        if (intelligenceBooksRead >= 5 && !intelligenceBookBonusGranted) {
+            permanentStatBonuses.merge("Inteligência", 1, Integer::sum);
+            intelligenceBookBonusGranted = true;
+        }
         // Restaura os valores atuais somente depois dos bônus de Autocontrole e
         // Resistência, preservando energia acima do valor-base em saves antigos.
         currentEnergy = clamp(sessionInt(state, "currentEnergy", character.maxEnergy), 0, getMaxEnergy());
@@ -1126,10 +1276,13 @@ public final class RpgScreen extends JPanel {
                 && !("Escudo aprimorado".equals(equippedShield) && hasItem("Escudo aprimorado"))) {
             equippedShield = "";
         }
-        improvedShieldPhysicalDamageTaken = clamp(improvedShieldPhysicalDamageTaken, 0, IMPROVED_SHIELD_PHYSICAL_CAPACITY);
-        improvedShieldInfectionAbsorbed = clamp(improvedShieldInfectionAbsorbed, 0, IMPROVED_SHIELD_INFECTION_CAPACITY);
+        improvedShieldPhysicalDamageTaken = clamp(improvedShieldPhysicalDamageTaken, 0,
+                IRON_SHIELD_PHYSICAL_CAPACITY);
+        improvedShieldInfectionAbsorbed = clamp(improvedShieldInfectionAbsorbed, 0,
+                IRON_SHIELD_INFECTION_CAPACITY);
         if (gameOver) {
             inCombat = false;
+        resetCombatAttackCostEscalation();
             enemyTurnPending = false;
             robotTurnPending = false;
             exhaustionCheckPending = false;
@@ -1346,8 +1499,6 @@ public final class RpgScreen extends JPanel {
         inventoryText = createDynamicTextArea(3);
         content.add(createInventoryCard(inventoryText));
         content.add(Box.createVerticalStrut(10));
-        content.add(createConditionCard());
-        content.add(Box.createVerticalStrut(8));
 
         JScrollPane hudScroll = new JScrollPane(content,
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
@@ -1612,13 +1763,17 @@ public final class RpgScreen extends JPanel {
         for (String skillName : character.skillNames) {
             skills.append(String.format("%-16s %d%n", skillName, getSkillValue(skillName)));
         }
-        if (medicineBookBonus > 0) {
-            skills.append("\nBÔNUS DO LIVRO: +").append(medicineBookBonus)
-                    .append(" em Medicina (progresso atual: ")
-                    .append(medicineBookReadProgress).append("/3).");
-        } else if (medicineBookReadProgress > 0) {
-            skills.append("\nLIVRO DE MEDICINA: progresso ")
-                    .append(medicineBookReadProgress).append("/3.");
+        if (medicineBookBonus >= 1) {
+            skills.append("\nBÔNUS DOS LIVROS: +").append(medicineBookBonus)
+                    .append(" em Medicina (concluído).");
+        } else {
+            int stage = medicineBookHalfProgress ? 1 : 0;
+            int requiredReads = medicineBookReadsRequired(stage);
+            skills.append("\nPROGRESSO DOS LIVROS: ")
+                    .append(medicineBookHalfProgress ? "50%" : "0%")
+                    .append(" do ponto de Medicina; livro atual: ")
+                    .append(medicineBookReadProgress).append("/").append(requiredReads)
+                    .append(" leituras.");
         }
         if (autocontrolTrainingProgress > 0) {
             skills.append("\nPROGRESSO DE AUTOCONTROLE: ")
@@ -1630,8 +1785,17 @@ public final class RpgScreen extends JPanel {
     private String buildAttributeSheetText() {
         StringBuilder attributes = new StringBuilder();
         for (int i = 0; i < character.statNames.length; i++) {
-            attributes
-                    .append(String.format("%-16s %d%n", character.statNames[i], getStatValue(character.statNames[i])));
+            String statName = character.statNames[i];
+            attributes.append(String.format("%-16s %d", statName, getStatValue(statName)));
+            if ("Inteligência".equalsIgnoreCase(statName)) {
+                if (intelligenceBooksRead < 5) {
+                    attributes.append(" (").append(intelligenceBooksRead)
+                            .append("/5 Livros para ganhar 1 em inteligência)");
+                } else {
+                    attributes.append(" (5/5 livros lidos; bônus de Inteligência recebido)");
+                }
+            }
+            attributes.append(System.lineSeparator());
         }
         return attributes.toString();
     }
@@ -1828,6 +1992,18 @@ public final class RpgScreen extends JPanel {
                 && hasItem(equippedArmor);
     }
 
+    private int getArmorPhysicalCapacity(String itemName) {
+        return "Peitoral de papelão".equals(itemName)
+                ? CARDBOARD_CHESTPLATE_PHYSICAL_CAPACITY
+                : IMPROVISED_ARMOR_PHYSICAL_CAPACITY;
+    }
+
+    private int getArmorInfectionCapacity(String itemName) {
+        return "Peitoral de papelão".equals(itemName)
+                ? CARDBOARD_CHESTPLATE_INFECTION_CAPACITY
+                : IMPROVISED_ARMOR_INFECTION_CAPACITY;
+    }
+
     private String availableCardboardArmorName() {
         return hasItem("Peitoral de papelão") ? "Peitoral de papelão"
                 : hasItem("Armadura improvisada") ? "Armadura improvisada" : "";
@@ -1850,8 +2026,11 @@ public final class RpgScreen extends JPanel {
         defensiveEquipmentPanel.add(armorHint);
         defensiveEquipmentPanel.add(Box.createVerticalStrut(8));
         if (hasCardboardArmor() && improvisedArmorActive) {
-            addDefensiveEquipButton(defensiveEquipmentPanel, availableCardboardArmorName(), true,
-                    armorPhysicalDamageTaken + "/5 dano físico | " + armorInfectionAbsorbed + "/15% infecção");
+            String armorName = availableCardboardArmorName();
+            addDefensiveEquipButton(defensiveEquipmentPanel, armorName, true,
+                    armorPhysicalDamageTaken + "/" + getArmorPhysicalCapacity(armorName)
+                            + " dano físico | " + armorInfectionAbsorbed + "/"
+                            + getArmorInfectionCapacity(armorName) + "% infecção");
         } else {
             defensiveEquipmentPanel.add(createOptionNotice("Nenhuma armadura disponível.", DIM_GREEN, 1));
         }
@@ -1884,13 +2063,16 @@ public final class RpgScreen extends JPanel {
         boolean hasAnyShield = false;
         if (hasItem("Escudo de papelão") && cardboardShieldActive) {
             addDefensiveEquipButton(defensiveEquipmentPanel, "Escudo de papelão", false,
-                    shieldPhysicalDamageAbsorbed + "/6 dano físico | " + shieldInfectionAbsorbed + "/20% infecção");
+                    shieldPhysicalDamageAbsorbed + "/" + CARDBOARD_SHIELD_PHYSICAL_CAPACITY
+                            + " dano físico | " + shieldInfectionAbsorbed + "/"
+                            + CARDBOARD_SHIELD_INFECTION_CAPACITY + "% infecção");
             hasAnyShield = true;
         }
         if (hasItem("Escudo aprimorado")) {
-            String status = improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + " dano físico | "
-                    + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + "% infecção";
-            if (improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY)
+            String status = improvedShieldPhysicalDamageTaken + "/" + IRON_SHIELD_PHYSICAL_CAPACITY
+                    + " dano físico | " + improvedShieldInfectionAbsorbed + "/"
+                    + IRON_SHIELD_INFECTION_CAPACITY + "% infecção";
+            if (improvedShieldInfectionAbsorbed >= IRON_SHIELD_INFECTION_CAPACITY)
                 status += " | SATURADO - LIMPE NA BASE";
             addDefensiveEquipButton(defensiveEquipmentPanel, "Escudo aprimorado", false, status);
             hasAnyShield = true;
@@ -1917,7 +2099,8 @@ public final class RpgScreen extends JPanel {
 
     private void addDefensiveEquipButton(JPanel panel, String itemName, boolean armor, String status) {
         boolean equipped = itemName.equals(armor ? equippedArmor : equippedShield);
-        boolean usable = !"Escudo aprimorado".equals(itemName) || improvedShieldInfectionAbsorbed < IMPROVED_SHIELD_INFECTION_CAPACITY;
+        boolean usable = !"Escudo aprimorado".equals(itemName)
+                || improvedShieldInfectionAbsorbed < IRON_SHIELD_INFECTION_CAPACITY;
         String buttonLabel = "> " + itemName.toUpperCase() + "  [" + status + "]"
                 + (equipped ? "  (EQUIPADO)" : "");
         JButton button = createButton(wrapButtonHtml(buttonLabel, 280), 11);
@@ -1926,7 +2109,7 @@ public final class RpgScreen extends JPanel {
         button.setMaximumSize(new Dimension(Integer.MAX_VALUE, button.getPreferredSize().height));
         button.setEnabled(!equipped && usable);
         button.setToolTipText(!usable
-                ? "O escudo está saturado. Remova o látex na base até ficar abaixo de " + IMPROVED_SHIELD_INFECTION_CAPACITY + "%."
+                ? "O escudo está saturado. Remova o látex na base até ficar abaixo de 35%."
                 : equipped ? "Este item já está equipado." : "Equipar " + itemName + ".");
         button.addActionListener(event -> {
             if (armor)
@@ -1960,8 +2143,52 @@ public final class RpgScreen extends JPanel {
         return "1d" + getWeaponDie(weapon);
     }
 
+    static int combatAttackEnergyCost(int baseCost, int increase) {
+        int minimum = Math.max(1, baseCost);
+        return minimum + Math.max(0, increase);
+    }
+
+    static int combatAttackIncreaseAfterAttack(int currentIncrease) {
+        return Math.max(0, currentIncrease) + 1;
+    }
+
+    static int combatAttackIncreaseAfterNonAttack(int currentIncrease) {
+        return Math.max(0, Math.max(0, currentIncrease) - 2);
+    }
+
     private int getWeaponAttackEnergyCost() {
-        return "Bastão de choque".equals(equippedWeapon) ? 2 : 1;
+        int baseCost = "Bastão de choque".equals(equippedWeapon) ? 2 : 1;
+        return combatAttackEnergyCost(baseCost, combatAttackCostIncrease);
+    }
+
+    private int getSuperKickEnergyCost() {
+        return combatAttackEnergyCost(6, combatAttackCostIncrease);
+    }
+
+    private void registerCombatAttackAction(String actionName) {
+        combatAttackActionThisTurn = true;
+        int before = combatAttackCostIncrease;
+        combatAttackCostIncrease = combatAttackIncreaseAfterAttack(combatAttackCostIncrease);
+        addEvent("COMBATE // " + actionName + " realizado. O custo adicional dos próximos ataques aumentou de "
+                + before + " para " + combatAttackCostIncrease + " de energia.");
+    }
+
+    private void applyNonAttackCombatActionRecovery() {
+        if (combatAttackActionThisTurn) {
+            combatAttackActionThisTurn = false;
+            return;
+        }
+        int before = combatAttackCostIncrease;
+        combatAttackCostIncrease = combatAttackIncreaseAfterNonAttack(combatAttackCostIncrease);
+        if (combatAttackCostIncrease < before) {
+            addEvent("COMBATE // Ação sem ataque: o custo adicional dos próximos ataques diminuiu de "
+                    + before + " para " + combatAttackCostIncrease + " de energia.");
+        }
+    }
+
+    private void resetCombatAttackCostEscalation() {
+        combatAttackCostIncrease = 0;
+        combatAttackActionThisTurn = false;
     }
 
     private void styleTerminalScrollBar(JScrollPane scroll) {
@@ -2037,24 +2264,6 @@ public final class RpgScreen extends JPanel {
         return card;
     }
 
-    private JPanel createConditionCard() {
-        JPanel card = new JPanel(new BorderLayout(0, 6));
-        card.setOpaque(true);
-        card.setBackground(TERMINAL_BLACK);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(DIM_GREEN, 1),
-                BorderFactory.createEmptyBorder(9, 10, 9, 10)));
-
-        JLabel title = sectionHeading("> CONDIÇÃO ATUAL");
-        card.add(title, BorderLayout.NORTH);
-        conditionLabel = new JLabel("ESTÁVEL");
-        conditionLabel.setFont(rpgFont(13, Font.BOLD));
-        conditionLabel.setForeground(TERMINAL_GREEN);
-        card.add(conditionLabel, BorderLayout.CENTER);
-        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
-        card.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return card;
-    }
 
     /** Cartão recolhível com altura calculada pelo texto já quebrado em linhas. */
     private JPanel createInfoCard(String titleText, String content) {
@@ -2246,12 +2455,15 @@ public final class RpgScreen extends JPanel {
         }
         status.append("\nDia: ").append(currentDay);
         if (improvisedArmorActive) {
-            status.append("\n").append(equippedArmor.isBlank()
-                    ? availableCardboardArmorName() : equippedArmor)
+            String armorStatusName = equippedArmor.isBlank()
+                    ? availableCardboardArmorName() : equippedArmor;
+            status.append("\n").append(armorStatusName)
                     .append(" (" + (isCardboardArmorEquipped() ? "equipada" : "guardada")
                             + "): infecção absorvida ")
-                    .append(armorInfectionAbsorbed).append("/15%, dano recebido ")
-                    .append(armorPhysicalDamageTaken).append("/5.");
+                    .append(armorInfectionAbsorbed).append("/")
+                    .append(getArmorInfectionCapacity(armorStatusName)).append("%, dano físico absorvido ")
+                    .append(armorPhysicalDamageTaken).append("/")
+                    .append(getArmorPhysicalCapacity(armorStatusName)).append(".");
         } else if (armorInfectionAbsorbed != 0 || armorPhysicalDamageTaken != 0) {
             armorInfectionAbsorbed = 0;
             armorPhysicalDamageTaken = 0;
@@ -2260,16 +2472,21 @@ public final class RpgScreen extends JPanel {
             status.append("\nEscudo de papelão")
                     .append(" (" + ("Escudo de papelão".equals(equippedShield) ? "equipado" : "guardado")
                             + "): infecção absorvida ")
-                    .append(shieldInfectionAbsorbed).append("/20%, dano bloqueado ")
-                    .append(shieldPhysicalDamageAbsorbed).append("/6.");
+                    .append(shieldInfectionAbsorbed).append("/")
+                    .append(CARDBOARD_SHIELD_INFECTION_CAPACITY).append("%, dano bloqueado ")
+                    .append(shieldPhysicalDamageAbsorbed).append("/")
+                    .append(CARDBOARD_SHIELD_PHYSICAL_CAPACITY).append(".");
         }
         if (hasItem("Escudo aprimorado")) {
             status.append("\nEscudo aprimorado")
                     .append(" (" + ("Escudo aprimorado".equals(equippedShield) ? "equipado" : "guardado")
                             + "): infecção ")
-                     .append(improvedShieldInfectionAbsorbed).append("/").append(IMPROVED_SHIELD_INFECTION_CAPACITY).append("%, dano físico ")
-                    .append(improvedShieldPhysicalDamageTaken).append("/").append(IMPROVED_SHIELD_PHYSICAL_CAPACITY)
-                    .append(improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY ? " - SATURADO" : "").append(".");
+                    .append(improvedShieldInfectionAbsorbed).append("/")
+                    .append(IRON_SHIELD_INFECTION_CAPACITY).append("%, dano físico ")
+                    .append(improvedShieldPhysicalDamageTaken).append("/")
+                    .append(IRON_SHIELD_PHYSICAL_CAPACITY)
+                    .append(improvedShieldInfectionAbsorbed >= IRON_SHIELD_INFECTION_CAPACITY
+                            ? " - SATURADO" : "").append(".");
         }
         if (inCombat && currentEnergy * 5 < getMaxEnergy()) {
             status.append("\nExaustão: teste após turno inimigo (dificuldade > ")
@@ -2317,28 +2534,7 @@ public final class RpgScreen extends JPanel {
     }
 
     private MapLayout mapLayout() {
-        MapLayout layout = mapPanel == null ? MapLayout.defaultMap() : mapPanel.getMapLayout();
-        ensureBandageInLootTables(layout);
-        return layout;
-    }
-
-    /** Adiciona a bandagem às tabelas padrão de caixas, inclusive em mapas antigos já salvos. */
-    private void ensureBandageInLootTables(MapLayout layout) {
-        if (layout == null || layout.lootTables == null)
-            return;
-        String[] tableIds = { "room2_crates", "room3_crates", "room4_iron_boxes",
-                "room5_small_crates", "warehouse_crates" };
-        for (String tableId : tableIds) {
-            MapLayout.LootTable table = layout.lootTable(tableId);
-            if (table == null)
-                continue;
-            boolean alreadyPresent = table.entries.stream()
-                    .anyMatch(entry -> "Bandagem".equalsIgnoreCase(entry.itemName));
-            if (!alreadyPresent) {
-                table.entries.add(new MapLayout.LootEntry("Bandagem",
-                        MapLayout.LootRarity.COMMON, 1, 1, 1));
-            }
-        }
+        return mapPanel == null ? MapLayout.defaultMap() : mapPanel.getMapLayout();
     }
 
     private String currentEnemyName() {
@@ -2350,25 +2546,19 @@ public final class RpgScreen extends JPanel {
         return isKnightCombat() ? "Knight Latex" : "Gosma branca";
     }
 
-    /** Identifica o perfil Snow Leopard, usado para selecionar sua trilha própria. */
-    private boolean isSnowLeopardProfile() {
-        if (combatOrigin != CombatOrigin.CUSTOM_PROFILE || activeEnemyProfileId == null
-                || activeEnemyProfileId.isBlank()) {
-            return false;
-        }
-        MapLayout.EnemyDefinition enemy = mapLayout().enemies.get(activeEnemyProfileId);
-        if (enemy == null) return false;
-        String normalizedName = enemy.name == null ? "" : enemy.name.trim();
-        String normalizedId = enemy.id == null ? "" : enemy.id.trim();
-        return "Snow Leopard".equalsIgnoreCase(normalizedName)
-                || "snow_leopard".equalsIgnoreCase(normalizedId)
-                || "snow-leopard".equalsIgnoreCase(normalizedId);
+    /** Nome de exibição respeitando o nome configurado para inimigos personalizados. */
+    private String enemyDisplayName(String normalGooName) {
+        if (combatOrigin == CombatOrigin.CUSTOM_PROFILE)
+            return currentEnemyName();
+        if (isKnightCombat())
+            return "Knight Latex";
+        return normalGooName;
     }
 
-    /** Interrompe a trilha personalizada antes de voltar à música de exploração. */
-    private void playExplorationMusic() {
-        SnowFightAudio.stop();
-        AudioManager.playExplorationMusic();
+    private String enemySubjectName() {
+        if (combatOrigin == CombatOrigin.CUSTOM_PROFILE)
+            return currentEnemyName();
+        return isKnightCombat() ? "O Knight Latex" : "A gosma";
     }
 
     private void updateInventoryDisplay() {
@@ -2417,6 +2607,13 @@ public final class RpgScreen extends JPanel {
             return;
         }
         inventory.merge(itemName, amount, Integer::sum);
+        if ("Livro de medicina".equals(itemName)) {
+            medicineBooksAcquired = Math.min(999, medicineBooksAcquired + amount);
+            if (medicineBookBonus >= 1) {
+                medicineBooksAvailableForIntelligence = Math.min(999,
+                        medicineBooksAvailableForIntelligence + amount);
+            }
+        }
         updateInventoryDisplay();
         refreshEquipmentPanel();
     }
@@ -2459,6 +2656,16 @@ public final class RpgScreen extends JPanel {
             inventory.remove(itemName);
         } else {
             inventory.put(itemName, current - amount);
+        }
+        if ("Livro de medicina".equals(itemName) && medicineBookBonus >= 1) {
+            int remainingToRemove = amount;
+            int completedCopiesRemoved = Math.min(medicineBooksReadAndKept, remainingToRemove);
+            medicineBooksReadAndKept -= completedCopiesRemoved;
+            remainingToRemove -= completedCopiesRemoved;
+            if (remainingToRemove > 0) {
+                medicineBooksAvailableForIntelligence = Math.max(0,
+                        medicineBooksAvailableForIntelligence - remainingToRemove);
+            }
         }
         updateInventoryDisplay();
         if (!hasItem(equippedWeapon) && !"Soco".equals(equippedWeapon)) {
@@ -2508,11 +2715,19 @@ public final class RpgScreen extends JPanel {
         GridLayout inventoryGrid = new GridLayout(0, columns, 8, 8);
         JPanel itemList = new JPanel(inventoryGrid);
         itemList.setOpaque(false);
+        int visibleItems = 0;
         if (inventory.isEmpty()) {
             itemList.add(createOptionNotice("Seu inventário está vazio.", DIM_GREEN, 2));
         } else {
             for (Map.Entry<String, Integer> entry : inventory.entrySet()) {
+                if (combatContext && !isCombatHelpfulInventoryItem(entry.getKey()))
+                    continue;
                 itemList.add(createInventoryRow(dialog, entry.getKey(), entry.getValue(), combatContext));
+                visibleItems++;
+            }
+            if (combatContext && visibleItems == 0) {
+                itemList.add(createOptionNotice(
+                        "Nenhum item do inventário pode ajudar nesta luta no momento.", DIM_GREEN, 2));
             }
         }
         JScrollPane scroll = new JScrollPane(itemList,
@@ -2560,6 +2775,23 @@ public final class RpgScreen extends JPanel {
         dialog.setVisible(true);
     }
 
+    private boolean isCombatHelpfulInventoryItem(String itemName) {
+        if (!inCombat || enemyTurnPending || combatInputLocked || gameOver
+                || itemName == null || itemName.isBlank() || !hasItem(itemName))
+            return false;
+        if ("Laranjas".equals(itemName))
+            return currentEnergy < getMaxEnergy();
+        if ("Desinfetante".equals(itemName))
+            return currentInfection > 0;
+        if (isOrangeJuiceItem(itemName))
+            return currentEnergy < getMaxEnergy();
+        if ("Latinha de comida lacrada".equals(itemName))
+            return true; // Também aumenta temporariamente a energia máxima.
+        if ("Avião de papel".equals(itemName))
+            return inCombat && enemyDistractedTurns <= 0 && gooEnemyHp > 0;
+        return false;
+    }
+
     private JPanel createInventoryRow(JDialog dialog, String itemName,
             int quantity, boolean openedDuringCombat) {
         JPanel row = new JPanel(new BorderLayout(10, 0));
@@ -2592,54 +2824,59 @@ public final class RpgScreen extends JPanel {
         detail.setRows(calculateWrappedRows(description, detail.getFontMetrics(detail.getFont()), 320));
         row.add(detail, BorderLayout.CENTER);
 
-        String actionLabel = null;
-        Runnable action = null;
-        if ("Laranjas".equals(itemName)) {
-            actionLabel = "COMER";
-            action = () -> useOrange(dialog, openedDuringCombat);
+        JPanel actionPanel = new JPanel();
+        actionPanel.setOpaque(false);
+        actionPanel.setLayout(new BoxLayout(actionPanel, BoxLayout.Y_AXIS));
+        boolean canUseDuringCurrentCombatState = !openedDuringCombat
+                || (!enemyTurnPending && !combatInputLocked);
+        if ("Livro de medicina".equals(itemName)
+                && currentRoom == 1 && baseUnlocked && !inCombat) {
+            if (medicineBookBonus < 1) {
+                int stage = medicineBookHalfProgress ? 1 : 0;
+                if (stage == 0 || canReadSecondMedicineBookCopy(quantity)) {
+                    int cost = medicineBookEnergyCost(stage);
+                    addInventoryAction(actionPanel, "LER LIVRO  [" + cost + " ENERGIA]",
+                            () -> useMedicineBook(dialog, false), currentEnergy > cost,
+                            "É necessário ter mais de " + cost + " de energia.");
+                }
+            } else {
+                if (medicineBooksAvailableForIntelligence > 0) {
+                    addInventoryAction(actionPanel, "LER LIVRO PARA INTELIGÊNCIA  [10 ENERGIA]",
+                            () -> useMedicineBook(dialog, false), currentEnergy > 10,
+                            "É necessário ter mais de 10 de energia para continuar o estudo.");
+                }
+                addInventoryAction(actionPanel, "SEPARAR AS PÁGINAS  [1d8]",
+                        this::separateMedicineBookPages, true, "Retira as páginas e consome este exemplar.");
+            }
+        } else if ("Laranjas".equals(itemName)) {
+            addInventoryAction(actionPanel, "COMER", () -> useOrange(dialog, openedDuringCombat),
+                    canUseDuringCurrentCombatState, "Aguarde seu próximo turno para usar um item.");
         } else if ("Desinfetante".equals(itemName)) {
-            actionLabel = "USAR DESINFETANTE";
-            action = () -> useDisinfectant(dialog, openedDuringCombat);
-        } else if ("Bandagem".equals(itemName)) {
-            actionLabel = "USAR BANDAGEM";
-            action = () -> useBandage(dialog, openedDuringCombat);
+            addInventoryAction(actionPanel, "USAR DESINFETANTE",
+                    () -> useDisinfectant(dialog, openedDuringCombat),
+                    canUseDuringCurrentCombatState && currentInfection > 0,
+                    "Você não possui infecção para remover ou precisa aguardar seu turno.");
         } else if (isOrangeJuiceItem(itemName)) {
-            actionLabel = "BEBER";
-            action = () -> useOrangeJuice(dialog, openedDuringCombat, itemName);
+            addInventoryAction(actionPanel, "BEBER",
+                    () -> useOrangeJuice(dialog, openedDuringCombat, itemName),
+                    canUseDuringCurrentCombatState, "Aguarde seu próximo turno para usar um item.");
         } else if ("Avião de papel".equals(itemName)) {
-            actionLabel = "USAR AVIÃO DE PAPEL";
-            action = () -> usePaperAirplane(dialog, openedDuringCombat);
+            addInventoryAction(actionPanel, "USAR AVIÃO DE PAPEL",
+                    () -> usePaperAirplane(dialog, openedDuringCombat),
+                    openedDuringCombat && inCombat && canUseDuringCurrentCombatState
+                            && enemyDistractedTurns <= 0 && gooEnemyHp > 0,
+                    "Só pode ser usado no seu turno e enquanto o inimigo não estiver distraído.");
         } else if ("Latinha de comida lacrada".equals(itemName)) {
-            actionLabel = "ABRIR E CONSUMIR";
-            action = () -> useCannedFood(dialog, openedDuringCombat);
+            addInventoryAction(actionPanel, "ABRIR E CONSUMIR",
+                    () -> useCannedFood(dialog, openedDuringCombat),
+                    canUseDuringCurrentCombatState, "Aguarde seu próximo turno para usar um item.");
         } else if ("Cartão de acesso nível 2".equals(itemName)
                 && currentRoom == 1 && !doorUnlocked && !inCombat) {
-            actionLabel = "USAR CARTÃO";
-            action = () -> useAccessCard(dialog);
+            addInventoryAction(actionPanel, "USAR CARTÃO", () -> useAccessCard(dialog), true, "");
         }
-
-        if (actionLabel != null) {
-            JButton use = createButton("> " + actionLabel, 11);
-            final Runnable inventoryAction = action;
-            boolean canUseDuringCurrentCombatState = !openedDuringCombat
-                    || (!enemyTurnPending && !combatInputLocked);
-            boolean hasEffect = !("Desinfetante".equals(itemName) && currentInfection <= 0)
-                    && !("Bandagem".equals(itemName) && currentHp >= getMaxHp());
-            boolean enoughEnergy = true;
-            boolean bookAlreadyRead = false;
-            boolean correctContext = !"Avião de papel".equals(itemName) || (openedDuringCombat && inCombat);
-            use.setEnabled(canUseDuringCurrentCombatState && hasEffect && enoughEnergy
-                    && correctContext && !bookAlreadyRead);
-            if (!canUseDuringCurrentCombatState) {
-                use.setToolTipText("Aguarde seu próximo turno para usar um item.");
-            } else if (!hasEffect) {
-                use.setToolTipText("Desinfetante exige infecção; bandagem exige HP abaixo do máximo.");
-            } else if (!correctContext) {
-                use.setToolTipText("O avião de papel só pode ser usado durante uma luta.");
-            }
-            use.setAlignmentX(Component.LEFT_ALIGNMENT);
-            use.addActionListener(event -> inventoryAction.run());
-            row.add(use, BorderLayout.SOUTH);
+        if (actionPanel.getComponentCount() > 0) {
+            actionPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+            row.add(actionPanel, BorderLayout.SOUTH);
         }
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
         updateInventoryRowHeight(row, detail, description);
@@ -2663,6 +2900,18 @@ public final class RpgScreen extends JPanel {
             }
         });
         return row;
+    }
+
+    private void addInventoryAction(JPanel panel, String label, Runnable action,
+            boolean enabled, String tooltip) {
+        JButton button = createButton("> " + label, 11);
+        button.setEnabled(enabled);
+        if (tooltip != null && !tooltip.isBlank()) button.setToolTipText(tooltip);
+        button.setAlignmentX(Component.LEFT_ALIGNMENT);
+        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, button.getPreferredSize().height));
+        button.addActionListener(event -> action.run());
+        panel.add(button);
+        panel.add(Box.createVerticalStrut(4));
     }
 
     /**
@@ -2708,13 +2957,17 @@ public final class RpgScreen extends JPanel {
             case "Lanterna":
                 return "Uma lanterna portátil. Pode ajudar a enxergar áreas sem iluminação.";
             case "Livro de medicina":
-                return "Um livro que ensina procedimentos médicos. Cada exemplar pode ser lido em três sessões de 9 de energia; ao concluir, o exemplar é consumido e concede +1 permanente em Medicina. Progresso do exemplar atual: "
-                        + medicineBookReadProgress + "/3. Bônus acumulado de exemplares concluídos: +"
-                        + medicineBookBonus + " em Medicina.";
+                if (medicineBookBonus >= 1)
+                    return "O estudo já garantiu +1 permanente em Medicina. Livros adicionais podem ser lidos por inteiro (5 leituras de 10 de energia) para contribuir para +1 de Inteligência a cada 5 livros completos, ou desmontados para obter 1d8 páginas.";
+                if (medicineBookHalfProgress)
+                    return "Segundo livro: exige 5 leituras de 10 de energia cada. Progresso: "
+                            + medicineBookReadProgress + "/5. Ao concluir, você completa o ponto inteiro de Medicina.";
+                return "Primeiro livro: exige 3 leituras de 9 de energia cada. Progresso: "
+                        + medicineBookReadProgress + "/3. Ao concluir, você recebe 50% do progresso necessário para +1 em Medicina.";
             case "Papéis":
                 return "Folhas e anotações que podem servir como material para algumas receitas.";
             case "Avião de papel":
-                return "Um avião de papel improvisado. Durante uma luta, tenta distrair o inimigo por um turno. O teste padrão usa 1d20 + Pontaria; inimigos personalizados podem exigir um mínimo natural do dado configurado no Editor.";
+                return "Um avião de papel improvisado. Durante uma luta, pode distrair o inimigo por um turno. O teste usa 1d20 + Pontaria.";
             case "Papelão":
                 return "Papelão solto, útil para manipular a gosma ou improvisar proteções simples.";
             case "Pedaços de papelão":
@@ -2738,9 +2991,11 @@ public final class RpgScreen extends JPanel {
             case "Latinha de comida lacrada":
                 return "Ao abrir e consumir, recupera 14 de energia e concede +3 de energia máxima pelos próximos 3 dias.";
             case "Peso de academia":
-                return "Pode ser usado somente na base. Cada sessão custa 8 de energia. Após 5 sessões de treino, quebra e permite aprimorar permanentemente Força, Resistência ou Atletismo em +1.";
+                return "Pode ser usado somente na base e não quebra. Cada treino gasta energia e contribui para aumentar a energia máxima: a cada 3 pontos ganhos, o próximo ciclo exige mais um uso e custa +1 de energia por sessão. Ao acumular 10 pontos de energia máxima pelo treino, concede +1 de Força permanente uma única vez.";
             case "Computador":
                 return "Um computador reserva encontrado no armazém depois que o primeiro foi destruído. Você ainda precisa levá-lo até sua base.";
+            case "Chip de computador básico":
+                return "Algo provavelmente era usado para programar máquinas pequenas e únicas desse lugar.";
             case "Placa de ferro":
                 return "Um material resistente, provavelmente usado para vários experimentos diferentes nesse lugar.";
             case "Pedaço de metal":
@@ -2761,19 +3016,19 @@ public final class RpgScreen extends JPanel {
                 return "Álcool de laboratório. O Cientista consegue utilizar 50ml para preparar desinfetante.";
             case "Desinfetante":
                 return "Muito útil! Ajuda a retardar a infecção e é uma das poucas formas de removê-la. Quanto mais avançada a infecção, menor é o efeito. Autocontrole e Medicina melhoram o resultado.";
-            case "Bandagem":
-                return "Útil para quando sua vida está a um suspiro de acabar. Recupera 8 HP.";
             case "Lockpick improvisado":
                 return "Uma ferramenta frágil feita de plástico ou metal. Pode tentar abrir algumas portas ou caixas, mas o uso errado pode machucar você.";
             case "Armadura improvisada":
-                return "Uma proteção de papelão. Concede +2 HP e absorve até 15 pontos de infecção antes de ficar inutilizável. Quebra após você receber 5 de dano físico no total.";
+                return "Uma proteção de papelão. Concede +2 HP e absorve até 15 pontos de infecção antes de ficar inutilizável. Quebra após você receber 2 de dano físico no total.";
             case "Peitoral de papelão":
-                return "Um peitoral feito com várias camadas de papelão. Concede +2 HP e absorve até 15 pontos de infecção antes de ficar inutilizável. Quebra após 5 de dano físico acumulado.";
+                return "Um peitoral feito com várias camadas de papelão. Concede +2 HP máximo, absorve até 5 de dano físico antes de quebrar e também absorve até 20% de infecção.";
             case "Escudo de papelão":
-                return "Isso pode servir por um breve período de tempo, é melhor ter do que não ter... Ao defender, bloqueia dano e infecção até absorver 6 de dano físico ou 20 pontos de infecção.";
+                return "Isso pode servir por um breve período de tempo, é melhor ter do que não ter... Ao defender, bloqueia até 6 de dano físico ou absorve até 20% de infecção antes de quebrar.";
             case "Escudo aprimorado":
-                return "Escudo de papelão reforçado com placas de ferro. Ao defender, absorve até " + IMPROVED_SHIELD_PHYSICAL_CAPACITY + " de dano físico e " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de infecção. Se acumular " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de látex, fica inutilizável até ser limpo na base para menos de " + IMPROVED_SHIELD_INFECTION_CAPACITY + "%. Dano físico acumulado: "
-                        + improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + "; látex: " + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + "%.";
+                return "Escudo de papelão reforçado com placas de ferro. Ao defender, absorve até 12 de dano físico e 35% de infecção. Se acumular 35% de látex, fica inutilizável até ser limpo na base. Dano físico acumulado: "
+                        + improvedShieldPhysicalDamageTaken + "/" + IRON_SHIELD_PHYSICAL_CAPACITY
+                        + "; látex: " + improvedShieldInfectionAbsorbed + "/"
+                        + IRON_SHIELD_INFECTION_CAPACITY + "%.";
             case "Cama de algodão":
                 return "Melhor que apenas um simples travesseiro... Ao dormir nela, a energia recuperada pelo dado recebe multiplicador de 1,2x e +2 adicionais; também recupera +2 HP.";
             case "Recipiente":
@@ -2784,43 +3039,134 @@ public final class RpgScreen extends JPanel {
     }
 
     private void useMedicineBook(JDialog dialog, boolean openedDuringCombat) {
-        if (!hasItem("Livro de medicina"))
+        if (!hasItem("Livro de medicina") || currentRoom != 1 || !baseUnlocked || inCombat)
             return;
-        if (dialog != null)
-            dialog.dispose();
-        if (currentRoom != 1 || !baseUnlocked || inCombat)
+        if (dialog != null) dialog.dispose();
+
+        boolean studyingMedicine = medicineBookBonus < 1;
+        if (!studyingMedicine && medicineBooksAvailableForIntelligence <= 0) {
+            setStory("BASE // LIVRO DE MEDICINA",
+                    "Você já leu todos os exemplares disponíveis para o progresso de Inteligência. "
+                            + "Encontre outro Livro de medicina para continuar ou separe as páginas de um exemplar.");
+            rebuildRoomOptions();
             return;
-        if (!spendEnergy(9, "ler uma parte do Livro de medicina"))
+        }
+
+        int stage = medicineBookHalfProgress ? 1 : 0;
+        if (studyingMedicine && stage == 1
+                && !canReadSecondMedicineBookCopy(inventory.getOrDefault("Livro de medicina", 0))) {
+            setStory("BASE // LIVRO DE MEDICINA",
+                    "Você já estudou uma cópia por inteiro e recebeu 50% do progresso. "
+                            + "É necessário encontrar uma segunda cópia antes de continuar.");
+            addEvent("LIVRO DE MEDICINA // Segunda etapa bloqueada: outra cópia ainda não foi encontrada.");
+            rebuildRoomOptions();
+            return;
+        }
+
+        int energyCost = studyingMedicine ? medicineBookEnergyCost(stage) : 10;
+        int requiredReads = studyingMedicine ? medicineBookReadsRequired(stage) : 5;
+        String bookDescription = studyingMedicine
+                ? (stage == 0 ? "primeiro" : "segundo") + " Livro de medicina"
+                : "Livro de medicina para estudo de Inteligência";
+        if (energyCost <= 0 || requiredReads <= 0
+                || !spendEnergy(energyCost, "ler o " + bookDescription))
             return;
 
         medicineBookReadProgress++;
         String result;
-        if (medicineBookReadProgress >= 3) {
+        if (medicineBookReadProgress >= requiredReads) {
             medicineBookReadProgress = 0;
-            medicineBookBonus = clamp(medicineBookBonus + 1, 0, 9999);
-            removeItem("Livro de medicina", 1);
-            result = "Você termina de estudar as três partes deste exemplar e finalmente entende melhor algumas técnicas médicas. "
-                    + "Sua perícia Medicina aumentou em **+1** permanente! O exemplar foi consumido. "
-                    + (hasItem("Livro de medicina")
-                            ? "Você ainda possui outro exemplar e pode estudá-lo também."
-                            : "Você não possui outros exemplares para estudar no momento.");
-            addEvent("LIVRO DE MEDICINA // Exemplar concluído e consumido. Medicina recebeu +1 permanente. Bônus acumulado: +"
-                    + medicineBookBonus + ".");
+            if (studyingMedicine) {
+                boolean alreadyHasHalfProgress = medicineBookHalfProgress;
+                boolean completedFirstHalf = !alreadyHasHalfProgress;
+                medicineBookBonus = medicineBookBonusAfterCompletedCopy(
+                        medicineBookBonus, alreadyHasHalfProgress);
+                medicineBookHalfProgress = completedFirstHalf;
+                if (completedFirstHalf) {
+                    result = "Você termina de estudar este livro. O conhecimento adquirido representa **50% do progresso** necessário para melhorar Medicina. "
+                            + "Você precisará encontrar outro Livro de medicina e estudá-lo por inteiro para receber **+1 ponto**.";
+                    addEvent("LIVRO DE MEDICINA // Primeira cópia concluída: progresso de 50% para +1 Medicina.");
+                } else {
+                    medicineBookHalfProgress = false;
+                    // As duas primeiras cópias foram concluídas e permanecem no inventário.
+                    // As cópias acima dessas duas ficam disponíveis para o progresso de Inteligência.
+                    int booksInInventory = inventory.getOrDefault("Livro de medicina", 0);
+                    medicineBooksReadAndKept = Math.min(2, booksInInventory);
+                    medicineBooksAvailableForIntelligence = Math.max(0,
+                            booksInInventory - medicineBooksReadAndKept);
+                    result = "Você termina de estudar o segundo livro. Somando o conhecimento das duas cópias, "
+                            + "sua perícia Medicina aumenta em **+1 ponto permanente**. "
+                            + "A partir de agora, todos os exemplares podem ser desmontados para recuperar páginas, "
+                            + "e livros adicionais ainda não lidos podem contribuir para +1 de Inteligência a cada 5 livros completos.";
+                    addEvent("LIVRO DE MEDICINA // Segunda cópia concluída: Medicina +1 permanente; livros adicionais podem contribuir para Inteligência ou virar páginas.");
+                }
+                registerCompletedBookForIntelligence("Livro de medicina");
+            } else {
+                medicineBooksAvailableForIntelligence = Math.max(0,
+                        medicineBooksAvailableForIntelligence - 1);
+                medicineBooksReadAndKept = Math.min(
+                        inventory.getOrDefault("Livro de medicina", 0), medicineBooksReadAndKept + 1);
+                registerCompletedBookForIntelligence("Livro de medicina");
+                result = "Você termina de ler mais um Livro de medicina. Este exemplar contribui para seu conhecimento geral. "
+                        + "Progresso de Inteligência: **" + intelligenceBooksRead + "/5 livros completos**. "
+                        + "O livro continua no inventário e ainda pode ter suas páginas separadas.";
+                addEvent("LEITURA // Livro de medicina completo para Inteligência. Progresso: "
+                        + intelligenceBooksRead + "/5.");
+            }
         } else {
-            result = "Você lê mais uma parte do livro e aprende alguns procedimentos úteis. "
-                    + "Progresso para melhorar Medicina: **" + medicineBookReadProgress + "/3**. "
-                    + "Ainda precisa ler " + (3 - medicineBookReadProgress) + " vez(es).";
-            addEvent("LIVRO DE MEDICINA // Parte lida. Progresso: **" + medicineBookReadProgress
-                    + "/3**. Energia gasta: 9.");
+            String studyName = studyingMedicine
+                    ? (stage == 0 ? "primeiro" : "segundo") + " livro"
+                    : "livro adicional";
+            result = "Você lê mais uma parte do " + studyName + " e aprende alguns procedimentos úteis. "
+                    + "Progresso desta leitura: **" + medicineBookReadProgress
+                    + "/" + requiredReads + "**. Ainda precisa ler mais "
+                    + (requiredReads - medicineBookReadProgress) + " vez(es). "
+                    + "Energia gasta nesta leitura: " + energyCost + ".";
+            addEvent("LIVRO DE MEDICINA // " + studyName + ": "
+                    + medicineBookReadProgress + "/" + requiredReads
+                    + " leituras. Energia gasta: " + energyCost + ".");
         }
         refreshSkillSheet();
+        updateStatusDisplay();
         updateInventoryDisplay();
         setStory("BASE // LIVRO DE MEDICINA", result);
-        if (openedDuringCombat && inCombat) {
-            finishPlayerTurn();
+        rebuildRoomOptions();
+    }
+
+    static int intelligenceBooksProgressAfterCompletedBook(int currentProgress) {
+        return Math.min(5, Math.max(0, currentProgress) + 1);
+    }
+
+    static boolean shouldGrantIntelligenceBookBonus(int completedBooks, boolean alreadyGranted) {
+        return !alreadyGranted && completedBooks >= 5;
+    }
+
+    private void registerCompletedBookForIntelligence(String bookName) {
+        intelligenceBooksRead = intelligenceBooksProgressAfterCompletedBook(intelligenceBooksRead);
+        if (shouldGrantIntelligenceBookBonus(intelligenceBooksRead, intelligenceBookBonusGranted)) {
+            permanentStatBonuses.merge("Inteligência", 1, Integer::sum);
+            intelligenceBookBonusGranted = true;
+            addEvent("LEITURA // Você concluiu 5 livros. Inteligência recebe +1 permanente.");
         } else {
-            rebuildRoomOptions();
+            addEvent("LEITURA // " + bookName + " concluído. Progresso para Inteligência: "
+                    + intelligenceBooksRead + "/5 livros.");
         }
+    }
+
+    private void separateMedicineBookPages() {
+        if (gameOver || inCombat || currentRoom != 1 || !baseUnlocked
+                || medicineBookBonus < 1 || !hasItem("Livro de medicina"))
+            return;
+        int pages = rollDie(8);
+        removeItem("Livro de medicina", 1);
+        addItem("Papéis", pages);
+        String result = "Você retira as páginas do livro, já que ele se tornou \"inútil\" de certa forma a você. "
+                + "Você obtém **" + pages + " páginas** (1d8).";
+        setStory("BASE // DESMONTAR LIVRO DE MEDICINA", result);
+        addEvent("LIVRO DE MEDICINA // Exemplar desmontado após concluir o ponto de Medicina. 1d8 = "
+                + pages + " páginas adicionadas como Papéis.");
+        updateInventoryDisplay();
+        rebuildRoomOptions();
     }
 
     private void useOrange(JDialog dialog, boolean openedDuringCombat) {
@@ -2838,27 +3184,6 @@ public final class RpgScreen extends JPanel {
                 + " de energia**.";
         setStory("INVENTÁRIO // LARANJA", result);
         addEvent("INVENTÁRIO // Laranja consumida. Energia recuperada: **" + recovered + "**.");
-        if (openedDuringCombat && inCombat) {
-            finishPlayerTurn();
-        } else {
-            rebuildRoomOptions();
-        }
-    }
-
-    private void useBandage(JDialog dialog, boolean openedDuringCombat) {
-        if (!hasItem("Bandagem") || currentHp >= getMaxHp())
-            return;
-        dialog.dispose();
-        int before = currentHp;
-        removeItem("Bandagem", 1);
-        currentHp = Math.min(getMaxHp(), currentHp + 8);
-        int recovered = currentHp - before;
-        updateStatusDisplay();
-        String result = "Você abre a bandagem e cuida dos ferimentos com cuidado. Você recupera **"
-                + recovered + " HP**.";
-        setStory("INVENTÁRIO // BANDAGEM", result);
-        addEvent("INVENTÁRIO // Bandagem utilizada. HP recuperado: **" + recovered
-                + "** (até 8 HP). HP atual: " + currentHp + "/" + getMaxHp() + ".");
         if (openedDuringCombat && inCombat) {
             finishPlayerTurn();
         } else {
@@ -3037,123 +3362,101 @@ public final class RpgScreen extends JPanel {
             rebuildRoomOptions();
     }
 
+    static int normalizeGymEnergyGainPoints(int energyGainPoints) {
+        // Progressão sem teto de jogo; o limite restante é o tipo numérico int.
+        return Math.max(0, energyGainPoints);
+    }
+
+    static int gymWeightEnergyCost(int energyGainPoints) {
+        return 6 + normalizeGymEnergyGainPoints(energyGainPoints) / 3;
+    }
+
+    static int gymMaxHpBonus(int energyGainPoints) {
+        return normalizeGymEnergyGainPoints(energyGainPoints) / 3;
+    }
+
+    static boolean isGymTrainingBlocked(int blockedDay, int currentDay) {
+        return blockedDay > 0 && blockedDay == currentDay;
+    }
+
+    static int nextGymRecoveryBlockedDay(int currentDay, int usesToday) {
+        return usesToday >= 2 ? currentDay + 1 : 0;
+    }
+
+    static String gymRecoveryMessage() {
+        return "Você olha ao peso, seus músculos ainda dói um pouco do treino do dia de ontem, "
+                + "melhor deixar para amanhã continuar treinando, por enquanto e melhor gastar essa energia em outras coisas";
+    }
+
+    static int gymWeightUsesRequired(int energyGainPoints) {
+        return 1 + normalizeGymEnergyGainPoints(energyGainPoints) / 3;
+    }
+
+    static boolean shouldGrantGymStrengthBonus(int energyGainPoints, boolean alreadyGranted) {
+        return !alreadyGranted && energyGainPoints >= 10;
+    }
+
     private void useGymWeight(JDialog dialog) {
         if (currentRoom != 1 || !baseUnlocked || inCombat || gameOver
-                || !hasItem("Peso de academia") || gymWeightUpgradePending)
+                || !hasItem("Peso de academia"))
             return;
         if (dialog != null)
             dialog.dispose();
-        if (!spendEnergy(8, "treinar com o peso de academia"))
-            return;
-        gymWeightUses++;
-        if (gymWeightUses >= 5) {
-            removeItem("Peso de academia", 1);
-            gymWeightUses = 0;
-            gymWeightUpgradePending = true;
-            setStory("BASE // TREINO CONCLUÍDO", "Você termina sua quinta sessão com o peso de academia. "
-                    + "O equipamento finalmente se quebra, mas todo esse esforço fez seu corpo evoluir. "
-                    + "Escolha uma melhoria permanente para continuar.");
-            addEvent("TREINO // O peso de academia quebrou após 5 usos. Uma melhoria permanente está disponível.");
+        if (isGymTrainingBlocked(gymRecoveryBlockedDay, currentDay)) {
+            setStory("BASE // DESCANSO DO TREINO", gymRecoveryMessage());
+            addEvent("TREINO // O peso de academia foi deixado de lado para recuperação muscular neste dia.");
             rebuildRoomOptions();
             return;
         }
-        setStory("BASE // TREINO COM PESO", "Você começa a levantar o peso repetidamente, sentindo seus músculos "
-                + "trabalharem. Depois de alguns minutos, termina o treino um pouco mais forte. "
-                + "Progresso: **" + gymWeightUses + "/5 usos**. O peso ainda aguenta mais "
-                + (5 - gymWeightUses) + " sessão(ões).");
-        addEvent("TREINO // Peso de academia utilizado. Progresso: " + gymWeightUses + "/5. Energia gasta: 8.");
-        updateSituationDisplay();
-        updateInventoryDisplay();
-        rebuildRoomOptions();
-    }
-
-    private void openGymWeightUpgradeDialog() {
-        if (!gymWeightUpgradePending || gymWeightUpgradeDialogOpen
-                || GraphicsEnvironment.isHeadless())
+        if (gymTrainingTrackedDay != currentDay) {
+            gymTrainingTrackedDay = currentDay;
+            gymTrainingUsesToday = 0;
+        }
+        int energyCost = gymWeightEnergyCost(gymEnergyGainPoints);
+        int requiredUses = gymWeightUsesRequired(gymEnergyGainPoints);
+        if (!spendEnergy(energyCost, "treinar com o peso de academia"))
             return;
-        gymWeightUpgradeDialogOpen = true;
-        Window owner = SwingUtilities.getWindowAncestor(this);
-        JDialog dialog = new JDialog(owner);
-        dialog.setUndecorated(true);
-        dialog.setModalityType(Dialog.ModalityType.APPLICATION_MODAL);
-        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
-
-        JPanel root = new JPanel(new BorderLayout(10, 12));
-        root.setBackground(TERMINAL_BLACK);
-        root.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(TERMINAL_GREEN, 2),
-                BorderFactory.createEmptyBorder(16, 18, 16, 18)));
-        JTextArea title = new JTextArea("Você treinou bastante com o peso de academia. "
-                + "Seu corpo se adaptou ao esforço, escolha onde deseja ficar mais forte.");
-        title.setEditable(false);
-        title.setFocusable(false);
-        title.setLineWrap(true);
-        title.setWrapStyleWord(true);
-        title.setOpaque(false);
-        title.setForeground(TERMINAL_GREEN);
-        title.setFont(rpgFont(16, Font.BOLD));
-        title.setBorder(BorderFactory.createEmptyBorder(2, 2, 10, 2));
-        root.add(title, BorderLayout.NORTH);
-
-        JPanel choices = new JPanel();
-        choices.setOpaque(false);
-        choices.setLayout(new BoxLayout(choices, BoxLayout.Y_AXIS));
-        JLabel instruction = sectionHeading("> ESCOLHA UM APRIMORAMENTO PERMANENTE (+1)");
-        instruction.setFont(rpgFont(11, Font.PLAIN));
-        instruction.setForeground(DIM_GREEN);
-        instruction.setAlignmentX(Component.LEFT_ALIGNMENT);
-        choices.add(instruction);
-        choices.add(Box.createVerticalStrut(12));
-        addGymUpgradeButton(choices, dialog, "Força", "Aprimorar Força +1");
-        addGymUpgradeButton(choices, dialog, "Resistência",
-                "Aprimorar Resistência +1 (HP +2, energia +3, infecção máxima +2)");
-        addGymUpgradeButton(choices, dialog, "Atletismo", "Aprimorar Atletismo +1");
-        root.add(choices, BorderLayout.CENTER);
-        JLabel mandatory = new JLabel("Esta escolha é obrigatória para continuar.");
-        mandatory.setFont(rpgFont(10, Font.ITALIC));
-        mandatory.setForeground(DIM_GREEN);
-        root.add(mandatory, BorderLayout.SOUTH);
-        dialog.setContentPane(root);
-        dialog.setSize(520, 360);
-        dialog.setLocationRelativeTo(owner == null ? this : owner);
-        dialog.setVisible(true);
-        gymWeightUpgradeDialogOpen = false;
-    }
-
-    private void addGymUpgradeButton(JPanel parent, JDialog dialog,
-            String attribute, String label) {
-        JButton button = createButton("> " + label, 13);
-        button.setAlignmentX(Component.LEFT_ALIGNMENT);
-        button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
-        button.addActionListener(event -> applyGymWeightUpgrade(attribute, dialog));
-        parent.add(button);
-        parent.add(Box.createVerticalStrut(8));
-    }
-
-    private void applyGymWeightUpgrade(String attribute, JDialog dialog) {
-        if (!gymWeightUpgradePending)
-            return;
-        gymWeightUpgradePending = false;
-        if ("Atletismo".equals(attribute)) {
-            permanentSkillBonuses.merge("Atletismo", 1, Integer::sum);
+        gymTrainingUsesToday++;
+        if (gymTrainingUsesToday >= 2) {
+            gymRecoveryBlockedDay = Math.max(gymRecoveryBlockedDay,
+                    nextGymRecoveryBlockedDay(currentDay, gymTrainingUsesToday));
+        }
+        gymTrainingUsesProgress++;
+        String result;
+        if (gymTrainingUsesProgress >= requiredUses) {
+            gymTrainingUsesProgress = 0;
+            gymEnergyGainPoints++;
+            permanentMaxEnergyBonus++;
+            boolean forceGrantedNow = shouldGrantGymStrengthBonus(
+                    gymEnergyGainPoints, gymStrengthBonusGranted);
+            if (forceGrantedNow) {
+                permanentStatBonuses.merge("Força", 1, Integer::sum);
+                gymStrengthBonusGranted = true;
+            }
+            result = "Você conclui o ciclo de treino com o peso de academia. "
+                    + "Sua **energia máxima aumenta em +1** (total obtido com o peso: **"
+                    + gymEnergyGainPoints + " pontos**). O equipamento permanece intacto.";
+            if (gymEnergyGainPoints % 3 == 0) {
+                result += " Seu **HP máximo também aumenta em +1** pelo progresso acumulado no treino.";
+            }
+            if (forceGrantedNow)
+                result += " Como você já acumulou 10 pontos de energia máxima com o treino, "
+                        + "sua **Força aumenta em +1 permanentemente**. Este bônus só é concedido uma vez.";
+            addEvent("TREINO // Ciclo concluído. Energia máxima +1; total acumulado: "
+                    + gymEnergyGainPoints + "." + (forceGrantedNow ? " Força +1 permanente." : ""));
         } else {
-            permanentStatBonuses.merge(attribute, 1, Integer::sum);
+            result = "Você continua o treino com o peso de academia. Ainda precisa completar **"
+                    + gymTrainingUsesProgress + "/" + requiredUses + " usos** neste ciclo para ganhar +1 de energia máxima. "
+                    + "Custo por uso neste ciclo: **" + energyCost + " de energia**. "
+                    + "Energia máxima já obtida com o peso: **" + gymEnergyGainPoints + "**.";
+            addEvent("TREINO // Sessão registrada: " + gymTrainingUsesProgress + "/"
+                    + requiredUses + ". Energia gasta: " + energyCost + ".");
         }
         refreshSkillSheet();
         updateStatusDisplay();
         updateSituationDisplay();
-        String extraCapacity = "Resistência".equals(attribute)
-                ? " Seus limites aumentaram: **HP máximo +2**, **energia máxima +3** e **infecção máxima +2**."
-                : "";
-        setStory("PROGRESSO // TREINO APRIMORADO", "Após cinco sessões com o peso de academia, "
-                + "você desenvolveu melhor **" + attribute + "**. O atributo/perícia recebeu **+1 permanentemente**."
-                + extraCapacity);
-        addEvent("PROGRESSÃO // Treino com peso de academia: " + attribute + " recebeu +1 permanente."
-                + ("Resistência".equals(attribute)
-                        ? " HP máximo +2; energia máxima +3; infecção máxima +2."
-                        : ""));
-        if (dialog != null)
-            dialog.dispose();
+        setStory("BASE // TREINO COM PESO", result);
+        updateInventoryDisplay();
         rebuildRoomOptions();
     }
 
@@ -3169,10 +3472,8 @@ public final class RpgScreen extends JPanel {
         int precision = getSkillValue("Pontaria");
         int penalty = isKnightCombat() && knightPrecisionAgilityPenalty ? 1 : 0;
         int total = die + precision - penalty;
-        int defaultMinimum = isKnightCombat() ? 12 : 6;
-        int minimumDie = getCurrentEnemyPaperAirplaneMinDie();
-        boolean success = minimumDie > 0
-                ? paperAirplaneMeetsDieMinimum(die, minimumDie) : total >= defaultMinimum;
+        int minimum = isKnightCombat() ? 12 : 6;
+        boolean success = total >= minimum;
         String result = success
                 ? "A criatura acompanha o avião com o olhar e se distrai, perdendo o próximo turno."
                 : "A criatura não se distrai com o avião e continua focada em você.";
@@ -3181,9 +3482,7 @@ public final class RpgScreen extends JPanel {
         setStory("COMBATE // AVIÃO DE PAPEL", opening + "\n\n" + result);
         addEvent("COMBATE // Avião de papel: 1d20 (" + die + ") + Pontaria (" + precision + ")"
                 + (penalty > 0 ? " - penalidade do látex (1)" : "")
-                + " = **" + total + "**. "
-                + (minimumDie > 0 ? "Mínimo do dado: **" + minimumDie + "**. "
-                        : "Mínimo padrão do teste: **" + defaultMinimum + "**. ")
+                + " = **" + total + "**. Mínimo: **" + minimum + "**. "
                 + (success ? "Sucesso: inimigo perde 1 turno." : "Falha: o inimigo não foi distraído."));
         lastDamageSummary = success ? "Inimigo distraído; perdeu o próximo turno."
                 : "Tentativa de distração falhou.";
@@ -3213,7 +3512,8 @@ public final class RpgScreen extends JPanel {
     private int getMaxHp() {
         int resistanceUpgrades = permanentStatBonuses.getOrDefault("Resistência", 0);
         return character.maxHp + Math.max(0, resistanceUpgrades) * 2
-                + permanentMaxHpBonus + (improvisedArmorActive ? 2 : 0);
+                + permanentMaxHpBonus + gymMaxHpBonus(gymEnergyGainPoints)
+                + (improvisedArmorActive ? 2 : 0);
     }
 
     /**
@@ -3274,19 +3574,6 @@ public final class RpgScreen extends JPanel {
         energyBar.setValue(percent(currentEnergy, getMaxEnergy()));
         infectionBar.setValue(percent(currentInfection, getMaxInfection()));
 
-        String condition;
-        if (currentHp <= 0) {
-            condition = "MORTO";
-        } else if (percent(currentHp, maxHp) <= 30) {
-            condition = "FERIMENTOS CRÍTICOS";
-        } else if (currentInfection > 0) {
-            condition = "INFECÇÃO DETECTADA";
-        } else if (percent(currentEnergy, getMaxEnergy()) <= 20) {
-            condition = "EXAUSTO";
-        } else {
-            condition = "ESTÁVEL";
-        }
-        conditionLabel.setText(condition);
     }
 
     private int percent(int value, int maximum) {
@@ -3425,11 +3712,6 @@ public final class RpgScreen extends JPanel {
             if (!knightSkillUpgradeDialogOpen) {
                 SwingUtilities.invokeLater(this::openKnightSkillUpgradeDialog);
             }
-        } else if (gymWeightUpgradePending) {
-            optionsPanel.add(createOptionNotice(
-                    "APRIMORAMENTO OBRIGATÓRIO // Escolha um atributo para receber +1.",
-                    TERMINAL_GREEN, 2));
-            SwingUtilities.invokeLater(this::openGymWeightUpgradeDialog);
         } else if (pendingStoryAction != null) {
             addActionOption("PROSSEGUIR", () -> {
                 Runnable next = pendingStoryAction;
@@ -3457,7 +3739,7 @@ public final class RpgScreen extends JPanel {
         }
 
         if (!gameOver && !inCombat && pendingStoryAction == null
-                && !knightSkillUpgradePending && !gymWeightUpgradePending) {
+                && !knightSkillUpgradePending) {
             appendMapRoomOptions();
         }
         optionsPanel.revalidate();
@@ -3525,8 +3807,6 @@ public final class RpgScreen extends JPanel {
             if (isOrangeJuiceContainerPickup(button)
                     && !unlockedIdeaCrafts.contains("Suco de laranja"))
                 continue;
-            if (!isMapButtonVisibleByReputation(button))
-                continue;
             int energyCost = mapButtonEnergyCost(button, used);
             String unavailableReason = mapButtonUnavailableReason(button, used);
             boolean requiredItemFailure = isMapButtonBlockedOnlyByRequiredItem(button, used);
@@ -3552,12 +3832,30 @@ public final class RpgScreen extends JPanel {
                 && "Recipiente".equalsIgnoreCase(button.itemName);
     }
 
+    static int nextMapButtonUseAvailableDay(int currentDay, int cooldownDays) {
+        return cooldownDays <= 0 ? 0 : currentDay + cooldownDays;
+    }
+
+    static boolean isMapButtonUseCooldownActive(int nextUseDay, int currentDay) {
+        return nextUseDay > currentDay;
+    }
+
     private String mapButtonUnavailableReason(MapLayout.RoomButton button, int used) {
         return mapButtonUnavailableReason(button, used, true);
     }
 
     private String mapButtonUnavailableReason(
             MapLayout.RoomButton button, int used, boolean checkRequiredItem) {
+        int useCooldownUntilDay = customButtonUseCooldownUntilDay.getOrDefault(button.id, 0);
+        if (isMapButtonUseCooldownActive(useCooldownUntilDay, currentDay)) {
+            return "Este botão já foi utilizado e poderá ser usado novamente no dia "
+                    + useCooldownUntilDay + ".";
+        }
+        int nextAttemptDay = customButtonNextAttemptDay.getOrDefault(button.id, 0);
+        if (nextAttemptDay > currentDay) {
+            return "Este botão falhou recentemente e estará disponível novamente no dia "
+                    + nextAttemptDay + ".";
+        }
         int maxUses = mapButtonMaxUses(button);
         if (maxUses > 0 && used >= maxUses) {
             return "Este botão já foi usado todas as vezes configuradas (" + maxUses + ").";
@@ -3592,29 +3890,23 @@ public final class RpgScreen extends JPanel {
             if (!canEnterMapRoom(button.targetRoomId)) {
                 return mapRoomAccessRequirement(button.targetRoomId);
             }
-        } else if (button.targetRoomId > 0 && button.targetRoomId != currentRoom) {
-            if (mapLayout().room(button.targetRoomId) == null) {
-                return "A sala configurada como destino após a ação não existe no mapa.";
-            }
-            if (!canEnterMapRoom(button.targetRoomId)) {
-                return mapRoomAccessRequirement(button.targetRoomId);
-            }
         }
-        MapButtonTradeRules.TradeRule tradeRule = button.action == MapLayout.ButtonAction.INVENTORY
-                ? mapButtonTradeRules.get(button.id) : null;
-        if (tradeRule != null) {
-            if (!tradeRule.isConfigured()) {
-                return "Esta troca ainda não possui itens retirados e itens de recompensa configurados.";
-            }
-            for (Map.Entry<String, Integer> cost : tradeRule.costs.entrySet()) {
-                int possessed = inventory.getOrDefault(cost.getKey(), 0);
-                if (possessed < cost.getValue()) {
-                    return "Inventário insuficiente para a troca: é necessário ter "
-                            + cost.getValue() + "x " + cost.getKey() + " (você possui "
-                            + possessed + "x).";
+        if (button.action == MapLayout.ButtonAction.INVENTORY) {
+            MapButtonTradeRules.TradeRule trade = mapButtonTradeRules.get(button.id);
+            if (trade != null) {
+                if (!trade.isConfigured()) {
+                    return "Esta troca ainda não possui itens retirados e itens de recompensa configurados.";
+                }
+                for (Map.Entry<String, Integer> cost : trade.costs.entrySet()) {
+                    int held = inventory.getOrDefault(cost.getKey(), 0);
+                    if (held < cost.getValue()) {
+                        return "Faltam " + cost.getValue() + "x " + cost.getKey()
+                                + " (você tem " + held + ").";
+                    }
                 }
             }
-        } else if (button.action == MapLayout.ButtonAction.INVENTORY
+        }
+        if (button.action == MapLayout.ButtonAction.INVENTORY
                 && button.inventoryOperation == MapLayout.InventoryOperation.REMOVE
                 && inventory.getOrDefault(button.itemName, 0) < button.itemQuantity) {
             return "Inventário insuficiente: é necessário ter "
@@ -3772,6 +4064,18 @@ public final class RpgScreen extends JPanel {
         if (mapButtonMaxUses(button) > 0) {
             customButtonUses.merge(button.id, 1, Integer::sum);
         }
+        applyMapButtonUseCooldown(button);
+    }
+
+    private void applyMapButtonUseCooldown(MapLayout.RoomButton button) {
+        if (button == null) return;
+        int days = mapButtonUseCooldownDays.getOrDefault(button.id, 0);
+        if (days <= 0) return;
+        int nextDay = nextMapButtonUseAvailableDay(currentDay, days);
+        if (nextDay <= 0) return;
+        customButtonUseCooldownUntilDay.put(button.id, nextDay);
+        addEvent("BOTÃO // " + button.label + " entrou em cooldown de uso por " + days
+                + " dia(s). Poderá ser usado novamente no dia " + nextDay + ".");
     }
 
     private int mapButtonMaxUses(MapLayout.RoomButton button) {
@@ -3804,50 +4108,6 @@ public final class RpgScreen extends JPanel {
         return table.energyCost;
     }
 
-    /**
-     * Executa o teste de atributo configurado para o botão, independentemente
-     * do tipo de ação. Retorna false quando a falha cancela a ação.
-     */
-    private boolean performMapButtonStatusCheck(MapLayout.RoomButton button) {
-        MapButtonStatusCheckRules.Rule rule = MapButtonStatusCheckRules.get(
-                mapButtonStatusCheckRules, button.id);
-        if (!rule.enabled) return true;
-
-        String statusName = MapButtonStatusCheckRules.validStat(rule.statusName);
-        int die = rollDie(20); // Já aplica a penalidade de Condenado, quando existir.
-        int statusModifier = getStatModifier(statusName);
-        int total = die + statusModifier;
-        total = maybeUsePersistentReroll(20, statusModifier, rule.difficulty, total,
-                "teste de " + statusName + " para " + button.label);
-        boolean success = total >= rule.difficulty;
-        String result = "Teste de " + statusName + ": " + lastRollSummary
-                + " + modificador (" + formatSigned(statusModifier) + ") = " + total
-                + " (CD " + rule.difficulty + "). "
-                + (success ? "SUCESSO." : "FALHA.");
-        if (success) {
-            addEvent("TESTE DE STATUS // Botão " + button.label + ": " + result);
-            return true;
-        }
-
-        if (rule.consumeUseOnFailure) {
-            consumeRoomButtonUse(button);
-        }
-        applyMapButtonFailureReputation(button);
-        String failureMessage = button.failureText == null || button.failureText.isBlank()
-                ? "Você não conseguiu passar no teste de " + statusName
-                        + ". A ação foi cancelada."
-                : button.failureText;
-        setStory("TESTE DE STATUS // FALHA — " + button.label,
-                failureMessage + "\n\n" + result
-                + (rule.consumeUseOnFailure
-                        ? "\nO uso do botão foi consumido."
-                        : "\nO uso do botão foi preservado."));
-        addEvent("TESTE DE STATUS // Botão " + button.label + " falhou: " + result
-                + (rule.consumeUseOnFailure ? " Uso consumido." : " Uso preservado."));
-        rebuildRoomOptions();
-        return false;
-    }
-
     private void performRoomButton(MapLayout.RoomButton button) {
         if (button == null || mapLayout().room(currentRoom) == null
                 || !mapLayout().room(currentRoom).buttons.contains(button))
@@ -3860,11 +4120,6 @@ public final class RpgScreen extends JPanel {
                             ? button.failureText
                             : unavailableReason;
             showMapActionError(button, message);
-            return;
-        }
-        // O teste é resolvido antes de energia, materiais, efeitos, reputação,
-        // combate ou transporte. Uma falha cancela a ação inteira.
-        if (!performMapButtonStatusCheck(button)) {
             return;
         }
         int buttonEnergyCost = mapButtonEnergyCost(
@@ -3882,20 +4137,18 @@ public final class RpgScreen extends JPanel {
                 setStory("AÇÃO // " + button.label, message);
                 addEvent("BOTÃO // " + button.label + " acionado.");
                 applyMapButtonEffects(button);
-                finishSuccessfulMapButton(button);
                 rebuildRoomOptions();
                 break;
             case MOVE:
                 consumeRoomButtonUse(button);
                 moveToMapRoom(button.targetRoomId, button.text);
                 applyMapButtonEffects(button);
-                applyMapButtonReputation(button);
                 rebuildRoomOptions();
                 break;
             case INVENTORY:
-                MapButtonTradeRules.TradeRule tradeRule = mapButtonTradeRules.get(button.id);
-                if (tradeRule != null) {
-                    performMapButtonTrade(button, tradeRule);
+                MapButtonTradeRules.TradeRule trade = mapButtonTradeRules.get(button.id);
+                if (trade != null) {
+                    performMapButtonTrade(button, trade);
                     break;
                 }
                 if (button.inventoryOperation == MapLayout.InventoryOperation.REMOVE) {
@@ -3914,12 +4167,10 @@ public final class RpgScreen extends JPanel {
                 setStory("INVENTÁRIO // " + button.label, inventoryResult);
                 addEvent("BOTÃO // " + button.label + ": " + inventoryResult);
                 applyMapButtonEffects(button);
-                finishSuccessfulMapButton(button);
                 rebuildRoomOptions();
                 break;
             case COMBAT:
                 consumeRoomButtonUse(button);
-                pendingMapButtonAfterCombatId = button.id;
                 startCustomCombat(button.enemyId, button.text);
                 applyMapButtonEffects(button);
                 rebuildRoomOptions();
@@ -3939,14 +4190,13 @@ public final class RpgScreen extends JPanel {
                 String outcome = success
                         ? (button.text.isBlank() ? "Você conseguiu." : button.text)
                         : (button.failureText.isBlank() ? "Você não conseguiu." : button.failureText);
-                if (!success) applyMapButtonFailureReputation(button);
                 setStory((success ? "TESTE // SUCESSO" : "TESTE // FALHA")
                         + " // " + button.label, outcome + "\n\n" + result);
                 addEvent("BOTÃO // " + button.label + ": " + result);
-                if (success) {
+                if (success)
                     applyMapButtonEffects(button);
-                    finishSuccessfulMapButton(button);
-                }
+                else
+                    applyMapButtonRetryCooldown(button);
                 rebuildRoomOptions();
                 break;
             }
@@ -3962,14 +4212,13 @@ public final class RpgScreen extends JPanel {
                         : (button.failureText.isBlank()
                                 ? "Você não conseguiu."
                                 : button.failureText);
-                if (!success) applyMapButtonFailureReputation(button);
                 setStory((success ? "TESTE // SUCESSO" : "TESTE // FALHA")
                         + " // " + button.label, outcome + "\n\n" + result);
                 addEvent("BOTÃO // " + button.label + ": " + result);
-                if (success) {
+                if (success)
                     applyMapButtonEffects(button);
-                    finishSuccessfulMapButton(button);
-                }
+                else
+                    applyMapButtonRetryCooldown(button);
                 rebuildRoomOptions();
                 break;
             }
@@ -3981,53 +4230,61 @@ public final class RpgScreen extends JPanel {
         }
     }
 
-    /** Executa a troca somente depois de validar todos os custos, evitando consumo parcial. */
     private void performMapButtonTrade(MapLayout.RoomButton button,
-            MapButtonTradeRules.TradeRule tradeRule) {
-        if (tradeRule == null || !tradeRule.isConfigured()) {
+            MapButtonTradeRules.TradeRule trade) {
+        if (trade == null || !trade.isConfigured()) {
             showMapActionError(button,
                     "Esta troca ainda não possui itens retirados e itens de recompensa configurados.");
             return;
         }
-        // Valida todos os custos antes de alterar o inventário.
-        for (Map.Entry<String, Integer> cost : tradeRule.costs.entrySet()) {
-            if (inventory.getOrDefault(cost.getKey(), 0) < cost.getValue()) {
-                showMapActionError(button,
-                        "Inventário insuficiente para a troca: é necessário ter "
-                        + cost.getValue() + "x " + cost.getKey() + ".");
+        // Valida todos os custos antes de retirar qualquer item.
+        for (Map.Entry<String, Integer> cost : trade.costs.entrySet()) {
+            int held = inventory.getOrDefault(cost.getKey(), 0);
+            if (held < cost.getValue()) {
+                showMapActionError(button, "Faltam " + cost.getValue() + "x " + cost.getKey()
+                        + " (você tem " + held + ").");
                 return;
             }
         }
-        for (Map.Entry<String, Integer> cost : tradeRule.costs.entrySet()) {
+        for (Map.Entry<String, Integer> cost : trade.costs.entrySet()) {
             removeItem(cost.getKey(), cost.getValue());
         }
-        for (Map.Entry<String, Integer> reward : tradeRule.rewards.entrySet()) {
+        for (Map.Entry<String, Integer> reward : trade.rewards.entrySet()) {
             addItem(reward.getKey(), reward.getValue());
         }
         consumeRoomButtonUse(button);
-
         StringBuilder result = new StringBuilder();
-        if (!button.text.isBlank()) result.append(button.text.trim()).append("\n\n");
-        result.append("Você entregou: ");
-        appendTradeItems(result, tradeRule.costs);
-        result.append(".\nVocê recebeu: ");
-        appendTradeItems(result, tradeRule.rewards);
-        result.append(".");
-        String message = result.toString();
-        setStory("TROCA // " + button.label, message);
-        addEvent("TROCA // " + button.label + ": transação concluída.");
+        if (!button.text.isBlank()) {
+            result.append(button.text.trim()).append("\n\n");
+        }
+        result.append("Você entregou:");
+        appendTradeItems(result, trade.costs);
+        result.append(".\nVocê recebeu:");
+        appendTradeItems(result, trade.rewards);
+        result.append('.');
+        setStory("INVENTÁRIO // " + button.label, result.toString());
+        addEvent("BOTÃO // Troca: " + button.label);
         applyMapButtonEffects(button);
-        finishSuccessfulMapButton(button);
         rebuildRoomOptions();
     }
 
-    private void appendTradeItems(StringBuilder target, Map<String, Integer> items) {
+    private void appendTradeItems(StringBuilder output, Map<String, Integer> items) {
         boolean first = true;
-        for (Map.Entry<String, Integer> entry : items.entrySet()) {
-            if (!first) target.append(", ");
-            target.append(entry.getValue()).append("x ").append(entry.getKey());
+        for (Map.Entry<String, Integer> item : items.entrySet()) {
+            if (!first) output.append(", ");
+            output.append(item.getValue()).append('x').append(item.getKey());
             first = false;
         }
+    }
+
+    private void applyMapButtonRetryCooldown(MapLayout.RoomButton button) {
+        if (button == null) return;
+        int days = mapButtonRetryCooldownDays.getOrDefault(button.id, 0);
+        if (days <= 0) return;
+        int nextDay = currentDay + days;
+        customButtonNextAttemptDay.put(button.id, nextDay);
+        addEvent("BOTÃO // " + button.label + " entrou em cooldown por " + days
+                + " dia(s). Próxima tentativa disponível no dia " + nextDay + ".");
     }
 
     private void performLootButton(MapLayout.RoomButton button) {
@@ -4072,13 +4329,13 @@ public final class RpgScreen extends JPanel {
 
         consumeRoomButtonUse(button);
         if (!success) {
-            applyMapButtonFailureReputation(button);
             String failure = button.failureText.isBlank()
                     ? "Você não conseguiu abrir a caixa."
                     : button.failureText;
             failure += "\n\n" + testResult;
             setStory("LOOT // FALHA — " + button.label, failure);
             addEvent("LOOT // " + button.label + " falhou. " + testResult);
+            applyMapButtonRetryCooldown(button);
             rebuildRoomOptions();
             return;
         }
@@ -4104,8 +4361,60 @@ public final class RpgScreen extends JPanel {
                 + (found.isEmpty() ? "nenhum item" : found.size() + " item(ns) encontrado(s)")
                 + ". " + testResult);
         applyMapButtonEffects(button);
-        finishSuccessfulMapButton(button);
         rebuildRoomOptions();
+    }
+
+    /** Impede loot repetido depois que a quantidade-alvo já foi obtida. */
+    private boolean isLootItemSuppressedByCollectionState(String itemName) {
+        return shouldSuppressLootItem(itemName, medicineBooksAcquired,
+                inventory.getOrDefault("Cartão de acesso nível 2", 0));
+    }
+
+    static boolean shouldSuppressLootItem(String itemName, int medicineBooksAcquired,
+            int level2CardsInInventory) {
+        if ("Livro de medicina".equals(itemName))
+            return medicineBooksAcquired >= 999;
+        if ("Cartão de acesso nível 2".equals(itemName))
+            return level2CardsInInventory >= 1;
+        return false;
+    }
+
+    /** Máximo de cópias extras que ainda podem sair numa mesma busca de loot. */
+    static int remainingCollectionLootCopies(String itemName, int medicineBooksAcquired,
+            int level2CardsInInventory) {
+        if ("Livro de medicina".equals(itemName))
+            return Math.max(0, 999 - Math.max(0, medicineBooksAcquired));
+        if ("Cartão de acesso nível 2".equals(itemName))
+            return level2CardsInInventory >= 1 ? 0 : 1;
+        return Integer.MAX_VALUE;
+    }
+
+    static int normalizeMedicineBookBonus(int savedBonus) {
+        return Math.max(0, Math.min(1, savedBonus));
+    }
+
+    static boolean canReadSecondMedicineBookCopy(int booksInInventory) {
+        return booksInInventory >= 2;
+    }
+
+    static int medicineBookBonusAfterCompletedCopy(int currentBonus, boolean alreadyHasHalfProgress) {
+        int normalized = normalizeMedicineBookBonus(currentBonus);
+        if (normalized >= 1)
+            return normalized;
+        return alreadyHasHalfProgress ? 1 : 0;
+    }
+
+    static boolean medicineBookHalfProgressAfterCompletedCopy(int currentBonus,
+            boolean alreadyHasHalfProgress) {
+        return currentBonus < 1 && !alreadyHasHalfProgress;
+    }
+
+    static int medicineBookReadsRequired(int completedBookBonuses) {
+        return completedBookBonuses <= 0 ? 3 : completedBookBonuses == 1 ? 5 : 0;
+    }
+
+    static int medicineBookEnergyCost(int completedBookBonuses) {
+        return completedBookBonuses <= 0 ? 9 : completedBookBonuses == 1 ? 10 : 0;
     }
 
     private List<MapLayout.LootEntry> chooseLootItems(MapLayout.LootTable table, int score,
@@ -4123,9 +4432,9 @@ public final class RpgScreen extends JPanel {
                 table.veryRareMinScore, table.veryRareChance, context);
         addLootRarityCandidates(table, candidates, score, MapLayout.LootRarity.LEGENDARY,
                 table.legendaryMinScore, table.legendaryChance, context);
-        if (excludedItemNames != null) {
-            candidates.removeIf(entry -> excludedItemNames.contains(entry.itemName));
-        }
+        candidates.removeIf(entry ->
+                (excludedItemNames != null && excludedItemNames.contains(entry.itemName))
+                        || isLootItemSuppressedByCollectionState(entry.itemName));
         List<MapLayout.LootEntry> result = drawWeightedLoot(table, candidates, count);
         boolean hasRareOrBetter = result.stream().anyMatch(entry -> entry.rarity == MapLayout.LootRarity.RARE
                 || entry.rarity == MapLayout.LootRarity.VERY_RARE
@@ -4137,14 +4446,19 @@ public final class RpgScreen extends JPanel {
                 List<MapLayout.LootEntry> guaranteed = new ArrayList<>();
                 for (MapLayout.LootEntry entry : table.entries) {
                     if (entry.rarity == guaranteedRarity
-                            && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName))) {
+                            && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName))
+                            && !isLootItemSuppressedByCollectionState(entry.itemName)) {
                         guaranteed.add(entry);
                     }
                 }
                 if (!guaranteed.isEmpty()) {
                     if (!result.isEmpty())
                         result.remove(result.size() - 1);
-                    result.addAll(drawWeightedLoot(table, guaranteed, 1));
+                    Map<String, Integer> alreadySelected = new LinkedHashMap<>();
+                    for (MapLayout.LootEntry selected : result) {
+                        alreadySelected.merge(selected.itemName, 1, Integer::sum);
+                    }
+                    result.addAll(drawWeightedLoot(table, guaranteed, 1, alreadySelected));
                     addEvent("LOOT // Resultado alto (" + score + "): garantia de pelo menos um item "
                             + guaranteedRarity.toString().toLowerCase() + ".");
                 }
@@ -4167,7 +4481,12 @@ public final class RpgScreen extends JPanel {
             if (score < minimumScores[index])
                 continue;
             boolean available = table.entries.stream().anyMatch(entry -> entry.rarity == rarity
-                    && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName)));
+                    && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName))
+                    && !isLootItemSuppressedByCollectionState(entry.itemName));
+            if (rarity == MapLayout.LootRarity.RARE && isComputerChipLootTable(table)
+                    && (excludedItemNames == null || !excludedItemNames.contains("Chip de computador básico"))) {
+                available = true;
+            }
             if (available)
                 return rarity;
         }
@@ -4177,32 +4496,56 @@ public final class RpgScreen extends JPanel {
                 MapLayout.LootRarity.RARE, MapLayout.LootRarity.VERY_RARE,
                 MapLayout.LootRarity.LEGENDARY }) {
             boolean available = table.entries.stream().anyMatch(entry -> entry.rarity == rarity
-                    && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName)));
+                    && (excludedItemNames == null || !excludedItemNames.contains(entry.itemName))
+                    && !isLootItemSuppressedByCollectionState(entry.itemName));
+            if (rarity == MapLayout.LootRarity.RARE && isComputerChipLootTable(table)
+                    && (excludedItemNames == null || !excludedItemNames.contains("Chip de computador básico"))) {
+                available = true;
+            }
             if (available)
                 return rarity;
         }
         return null;
     }
 
+    private boolean isComputerChipLootTable(MapLayout.LootTable table) {
+        return table != null && "warehouse_crates".equals(table.id);
+    }
+
     private void addLootRarityCandidates(MapLayout.LootTable table,
             List<MapLayout.LootEntry> candidates, int score, MapLayout.LootRarity rarity,
             int minimumScore, int chance, String context) {
+        boolean computerChipCandidate = rarity == MapLayout.LootRarity.RARE
+                && isComputerChipLootTable(table);
         if (score < minimumScore
-                || table.entries.stream().noneMatch(entry -> entry.rarity == rarity))
+                || (table.entries.stream().noneMatch(entry -> entry.rarity == rarity)
+                        && !computerChipCandidate))
             return;
-        if (!rollPercentage(chance, "chance de encontrar itens " + rarity.toString().toLowerCase()
+        int effectiveChance = computerChipCandidate ? Math.max(5, chance) : chance;
+        if (!rollPercentage(effectiveChance, "chance de encontrar itens " + rarity.toString().toLowerCase()
                 + " em " + context))
             return;
         for (MapLayout.LootEntry entry : table.entries) {
             if (entry.rarity == rarity)
                 candidates.add(entry);
         }
+        if (computerChipCandidate) {
+            candidates.add(new MapLayout.LootEntry(
+                    "Chip de computador básico", MapLayout.LootRarity.RARE, 1, 1, 1));
+        }
     }
 
     private List<MapLayout.LootEntry> drawWeightedLoot(MapLayout.LootTable table,
             List<MapLayout.LootEntry> candidates, int count) {
+        return drawWeightedLoot(table, candidates, count, Map.of());
+    }
+
+    private List<MapLayout.LootEntry> drawWeightedLoot(MapLayout.LootTable table,
+            List<MapLayout.LootEntry> candidates, int count,
+            Map<String, Integer> alreadySelected) {
         List<MapLayout.LootEntry> available = new ArrayList<>(candidates);
         List<MapLayout.LootEntry> result = new ArrayList<>();
+        Map<String, Integer> selectedThisDraw = new LinkedHashMap<>();
         for (int draw = 0; draw < count && !available.isEmpty(); draw++) {
             int totalWeight = available.stream().mapToInt(entry -> entry.weight).sum();
             int selection = RANDOM.nextInt(totalWeight);
@@ -4217,8 +4560,13 @@ public final class RpgScreen extends JPanel {
             if (selected == null)
                 throw new IllegalStateException("Loot weight selection failed.");
             result.add(selected);
-            if (!table.allowDuplicates) {
-                String selectedName = selected.itemName;
+            String selectedName = selected.itemName;
+            int totalSelected = alreadySelected.getOrDefault(selectedName, 0)
+                    + selectedThisDraw.merge(selectedName, 1, Integer::sum);
+            int maximumCollectionCopies = remainingCollectionLootCopies(selectedName,
+                    medicineBooksAcquired,
+                    inventory.getOrDefault("Cartão de acesso nível 2", 0));
+            if (!table.allowDuplicates || totalSelected >= maximumCollectionCopies) {
                 available.removeIf(entry -> entry.itemName.equals(selectedName));
             }
         }
@@ -4263,14 +4611,9 @@ public final class RpgScreen extends JPanel {
     }
 
     private void moveToMapRoom(int targetRoomId, String customText) {
-        moveToMapRoom(targetRoomId, customText, true);
-    }
-
-    /** requireConnection=false permite ações com destino próprio (ex.: computador/teleporte). */
-    private void moveToMapRoom(int targetRoomId, String customText, boolean requireConnection) {
         MapLayout.Room target = mapLayout().room(targetRoomId);
-        if (target == null || (requireConnection && !mapLayout().connections.contains(
-                new MapLayout.Connection(currentRoom, targetRoomId)))) {
+        if (target == null || !mapLayout().connections.contains(
+                new MapLayout.Connection(currentRoom, targetRoomId))) {
             setStory("NAVEGAÇÃO // DESTINO INVÁLIDO",
                     "A conexão não está mais disponível no mapa aplicado.");
             rebuildRoomOptions();
@@ -4331,6 +4674,7 @@ public final class RpgScreen extends JPanel {
         if (enemy == null)
             return;
         activeEnemyProfileId = enemy.id;
+        resolveEligibleMapEnemyDayBuffs(enemy);
         pendingEnemyDeathEnding = "";
         configuredEnemyActionBonus = 0;
         configuredEnemyForcedAbilityIndex = -1;
@@ -4432,16 +4776,49 @@ public final class RpgScreen extends JPanel {
 
     private void addBaseOptions() {
         if (hasItem("Livro de medicina")) {
-            addCampaignEnergyActionOption("r1.base.read_medicine",
-                    "LER LIVRO DE MEDICINA  [9 ENERGIA]  ("
-                            + medicineBookReadProgress + "/3)",
-                    9, () -> useMedicineBook(null, false));
+            if (medicineBookBonus < 1) {
+                int stage = medicineBookHalfProgress ? 1 : 0;
+                if (stage == 1 && !canReadSecondMedicineBookCopy(
+                inventory.getOrDefault("Livro de medicina", 0))) {
+                    optionsPanel.add(createOptionNotice(
+                            "Você já concluiu uma cópia. Encontre outro Livro de medicina para completar os 50% restantes.",
+                            DIM_GREEN, 2));
+                } else {
+                    int energyCost = medicineBookEnergyCost(stage);
+                    int requiredReads = medicineBookReadsRequired(stage);
+                    addCampaignEnergyActionOption("r1.base.read_medicine",
+                            "LER LIVRO DE MEDICINA " + (stage + 1) + "/2  ["
+                                    + energyCost + " ENERGIA]  (" + medicineBookReadProgress
+                                    + "/" + requiredReads + ")",
+                            energyCost, () -> useMedicineBook(null, false));
+                }
+            } else {
+                if (medicineBooksAvailableForIntelligence > 0) {
+                    addCampaignEnergyActionOption("r1.base.read_medicine_intelligence",
+                            "LER LIVRO PARA INTELIGÊNCIA  [10 ENERGIA]  ("
+                                    + medicineBookReadProgress + "/5)",
+                            10, () -> useMedicineBook(null, false));
+                }
+                addCampaignActionOption("r1.base.separate_medicine_pages",
+                        "SEPARAR AS PÁGINAS DO LIVRO DE MEDICINA  [1d8]",
+                        this::separateMedicineBookPages);
+            }
         }
-        if (hasItem("Peso de academia") && !gymWeightUpgradePending) {
-            addCampaignEnergyActionOption("r1.base.train_weight",
-                    "TREINAR COM PESO  [8 ENERGIA]  ("
-                            + gymWeightUses + "/5)",
-                    8, () -> useGymWeight(null));
+        if (hasItem("Peso de academia")) {
+            int trainingCost = gymWeightEnergyCost(gymEnergyGainPoints);
+            int requiredUses = gymWeightUsesRequired(gymEnergyGainPoints);
+            String trainingLabel = "TREINAR COM PESO  [" + trainingCost + " ENERGIA]  ("
+                    + gymTrainingUsesProgress + "/" + requiredUses + "; energia máxima +"
+                    + gymEnergyGainPoints + ")";
+            if (isGymTrainingBlocked(gymRecoveryBlockedDay, currentDay)) {
+                // O botão permanece acionável no dia de descanso para mostrar a mensagem de recuperação,
+                // mesmo que o jogador não tenha energia suficiente para uma sessão normal.
+                addCampaignActionOption("r1.base.train_weight", trainingLabel,
+                        () -> useGymWeight(null));
+            } else {
+                addCampaignEnergyActionOption("r1.base.train_weight", trainingLabel,
+                        trainingCost, () -> useGymWeight(null));
+            }
         }
         if (!firstRoomContainerCollected && unlockedIdeaCrafts.contains("Suco de laranja")) {
             addCampaignActionOption("r1.base.collect_container",
@@ -4512,6 +4889,16 @@ public final class RpgScreen extends JPanel {
                     this::openComputerHud);
         }
         if (isEngineer() && hasItem("Mini robô")) {
+            if (robotBroken) {
+                int repairCost = robotRepairPlateCost(robotTotalUpgrades);
+                boolean canRepair = inventory.getOrDefault("Placa de ferro", 0) >= repairCost;
+                addCampaignActionOption("r1.base.repair_robot",
+                        "REPARAR O MINI ROBÔ  [" + repairCost + " PLACA(S) DE FERRO]",
+                        canRepair,
+                        canRepair ? "Substituir as peças danificadas e reiniciar o OverHeat."
+                                : "São necessárias " + repairCost + " placa(s) de ferro para reparar o robô.",
+                        this::repairRobot);
+            }
             addCampaignActionOption("r1.base.upgrade_robot", "APRIMORAR O ROBÔ",
                     this::openRobotUpgradeHud);
         }
@@ -6087,6 +6474,12 @@ public final class RpgScreen extends JPanel {
 
     private void rebuildCombatOptions() {
         optionsPanel.removeAll();
+        // A barra pertence ao painel de comandos do robô; não deve aparecer
+        // durante as ações do jogador nem durante o turno do inimigo.
+        if (hasEngineerRobot() && robotTurnPending) {
+            optionsPanel.add(createRobotOverheatCard());
+            optionsPanel.add(Box.createVerticalStrut(5));
+        }
         if (combatInputLocked) {
             optionsPanel.add(createOptionNotice(
                     robotTurnPending ? "O MINI ROBÔ ESTÁ SE PREPARANDO..."
@@ -6100,16 +6493,24 @@ public final class RpgScreen extends JPanel {
             optionsPanel.add(createOptionNotice("MINI ROBÔ // AGUARDANDO COMANDO", new Color(220, 240, 255), 2));
             addActionOption("ATACAR  [" + attackText + "]", this::robotAttack);
             int capacity = getRobotLatexCapacity();
-            boolean full = robotStoredLatex >= capacity;
-            boolean canClean = full || currentInfection > 0;
-            String cleanLabel = full ? "SE LIMPAR" : "REMOVER LÁTEX  [" + getRobotDisinfectionDescription() + "]";
-            addActionOption(cleanLabel, canClean,
-                    full ? "O compartimento de látex está cheio. O robô vai depositar o conteúdo no chão."
-                            : currentInfection > 0
-                                    ? "O robô remove uma pequena quantidade da infecção e a armazena até atingir "
-                                            + capacity + "%."
+            boolean canRemoveLatex = currentInfection > 0 && robotStoredLatex < capacity;
+            addActionOption("REMOVER LÁTEX  [" + getRobotDisinfectionDescription() + "]",
+                    canRemoveLatex,
+                    canRemoveLatex ? "O robô remove uma pequena quantidade da infecção e armazena o látex até atingir "
+                            + capacity + "%."
+                            : robotStoredLatex >= capacity
+                                    ? "O compartimento está cheio. Esvazie-o antes de remover mais infecção."
                                     : "Você não possui infecção para remover.",
-                    full ? this::robotEmptyLatex : this::robotRemoveLatex);
+                    this::robotRemoveLatex);
+            int cooling = robotCoolingAmount(robotRefrigerationModuleLevel);
+            addActionOption("RESFRIAR  [-" + cooling + "% OVERHEAT]", robotOverheat > 0,
+                    robotOverheat > 0 ? "O módulo de refrigeração reduz a temperatura sem risco de falha por OverHeat."
+                            : "O OverHeat já está no mínimo.",
+                    this::robotCoolDown);
+            boolean canEmptyLatex = robotStoredLatex > 0;
+            addActionOption("LIMPAR COMPARTIMENTO  [LÁTEX " + robotStoredLatex + "%]", canEmptyLatex,
+                    canEmptyLatex ? "Retirar o látex armazenado de dentro do robô. Esta ação não aumenta o OverHeat."
+                            : "O compartimento está vazio.", this::robotEmptyLatex);
             boolean canUseItem = robotItemModuleUnlocked && hasUsableRobotItem();
             addActionOption("USAR ITEM", robotItemModuleUnlocked && canUseItem,
                     !robotItemModuleUnlocked ? "É necessário desbloquear o módulo de uso de itens na base."
@@ -6135,10 +6536,11 @@ public final class RpgScreen extends JPanel {
                     }
                     case "SUPER CHUTE": {
                         boolean canKick = !knightGrabbed;
-                        addActionOption("SUPER CHUTE  [90% DE ACERTO | 6 ENERGIA]",
-                                canKick && currentEnergy > 6,
+                        int kickCost = getSuperKickEnergyCost();
+                        addActionOption("SUPER CHUTE  [90% DE ACERTO | " + kickCost + " ENERGIA]",
+                                canKick && currentEnergy > kickCost,
                                 knightGrabbed ? "Indisponível enquanto o Knight Latex mantém você agarrado."
-                                        : currentEnergy <= 6 ? "É necessário ter mais de 6 de energia."
+                                        : currentEnergy <= kickCost ? "É necessário ter mais de " + kickCost + " de energia."
                                                 : "Selecionar esta ação.",
                                 this::combatSuperKick);
                         break;
@@ -6487,7 +6889,6 @@ public final class RpgScreen extends JPanel {
 
         if (secondRoomRandomKnightPending && !knightEncounterStarted) {
             secondRoomRandomKnightPending = false;
-            progressionKnightEncounterActive = true;
             String randomKnightScene = "Você entra na sala circular e percebe que algo grande está se movimentando perto das portas. O Knight Latex estava investigando o local e, ao notar sua presença, vira lentamente na sua direção e se prepara para avançar...";
             addEvent(
                     "LOCAL // O Knight Latex encontrou você na sala circular após começar a investigar o laboratório.");
@@ -7058,13 +7459,13 @@ public final class RpgScreen extends JPanel {
         if ("Guarda".equalsIgnoreCase(character.className)) {
             recipes.add(new CraftRecipe("armor", "Armadura improvisada",
                     "5 Papelão ou Pedaços de papelão",
-                    "+2 HP máximo; absorve até 15 pontos de infecção e quebra após 5 de dano físico recebido.",
+                    "+2 HP máximo; absorve até 15 pontos de infecção e quebra após 2 de dano físico recebido.",
                     "Isso realmente pode te proteger de algo?.. você espera que sim.", 4));
         }
         if (unlockedIdeaCrafts.contains("Peitoral de papelão")) {
             recipes.add(new CraftRecipe("cardboard_chestplate", "Peitoral de papelão",
                     "8 Papelão ou Pedaços de papelão",
-                    "+2 HP máximo; absorve até 15% de infecção e quebra após 5 de dano físico recebido.",
+                    "+2 HP máximo; absorve até 20% de infecção e absorve até 5 de dano físico antes de quebrar.",
                     "Com o que aprendeu no treinamento, você reforça várias camadas de papelão para proteger o tronco.", 4));
         }
         if (unlockedIdeaCrafts.contains("Suco de laranja")) {
@@ -7076,13 +7477,13 @@ public final class RpgScreen extends JPanel {
         if (unlockedIdeaCrafts.contains("Escudo de papelão")) {
             recipes.add(new CraftRecipe("shield", "Escudo de papelão",
                     "4 Papelão ou Pedaços de papelão",
-                    "Ao defender, bloqueia dano e infecção até acumular 3 de dano físico ou 20 pontos de infecção absorvidos.",
+                    "Ao defender, bloqueia até 6 de dano físico ou absorve até 20% de infecção antes de quebrar.",
                     "Isso pode servir por um breve período de tempo, é melhor ter do que não ter...", 4));
         }
         if (unlockedIdeaCrafts.contains("Escudo aprimorado")) {
             recipes.add(new CraftRecipe("improved_shield", "Escudo aprimorado",
                     "2 Placas de ferro + 1 Escudo de papelão",
-                    "Ao defender, absorve até " + IMPROVED_SHIELD_PHYSICAL_CAPACITY + " de dano físico e " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de infecção. Se acumular " + IMPROVED_SHIELD_INFECTION_CAPACITY + "% de látex, fica inutilizável até ser limpo na base para menos de " + IMPROVED_SHIELD_INFECTION_CAPACITY + "%.",
+                    "Ao defender, absorve até 12 de dano físico e 35% de infecção. Se acumular 35% de látex, fica inutilizável até ser limpo na base.",
                     "Se usando o escudo de papelão como base você pega as placas de ferro e com MUITO esforço, molda elas para cercarem o escudo de papelão",
                     12));
         }
@@ -7205,16 +7606,17 @@ public final class RpgScreen extends JPanel {
         List<CraftMaterialCost> costs = new ArrayList<>();
         switch (upgrade.id) {
             case "attack1":
-                costs.add(new CraftMaterialCost("Grampos de metal", "Grampos de metal", 5, MaterialRarity.RARE));
+                costs.add(new CraftMaterialCost("Grampos de metal", "Grampos de metal", 6, MaterialRarity.COMMON));
                 break;
             case "attack2":
                 costs.add(new CraftMaterialCost("Placa de ferro", "Placa de ferro", 1, MaterialRarity.RARE));
                 break;
             case "attack3":
                 costs.add(new CraftMaterialCost("Placa de ferro", "Placa de ferro", 2, MaterialRarity.RARE));
-                costs.add(new CraftMaterialCost("Grampos de metal", "Grampos de metal", 6, MaterialRarity.RARE));
+                costs.add(new CraftMaterialCost("Grampos de metal", "Grampos de metal", 12, MaterialRarity.COMMON));
                 break;
             case "attack4":
+                costs.add(new CraftMaterialCost("Chip de computador básico", "Chip de computador básico", 2, MaterialRarity.RARE));
                 costs.add(new CraftMaterialCost("Placa de ferro", "Placa de ferro", 3, MaterialRarity.RARE));
                 costs.add(new CraftMaterialCost("Peso de academia", "Peso de academia", 1, MaterialRarity.RARE));
                 break;
@@ -7247,6 +7649,14 @@ public final class RpgScreen extends JPanel {
                 costs.add(new CraftMaterialCost("Placa de ferro", "Placa de ferro", 2, MaterialRarity.RARE));
                 costs.add(new CraftMaterialCost("Livro de medicina", "Livro de medicina", 1, MaterialRarity.RARE));
                 break;
+            case "refrigeration1":
+                costs.add(new CraftMaterialCost("Placa de ferro", "Placa de ferro", 2, MaterialRarity.RARE));
+                costs.add(new CraftMaterialCost("Chip de computador básico", "Chip de computador básico", 1, MaterialRarity.RARE));
+                break;
+            case "refrigeration2":
+                costs.add(new CraftMaterialCost("Placa de ferro", "Placa de ferro", 2, MaterialRarity.RARE));
+                costs.add(new CraftMaterialCost("Chip de computador básico", "Chip de computador básico", 3, MaterialRarity.RARE));
+                break;
             default:
                 break;
         }
@@ -7255,9 +7665,13 @@ public final class RpgScreen extends JPanel {
 
     /**
      * Gambiara: a cada 4 pontos no resultado final economiza 1 unidade comum;
-     * a cada 15 pontos economiza 1 unidade rara. O material economizado precisa
-     * fazer parte do custo real da receita e nunca pode exceder esse custo.
+     * a cada 15 pontos economiza 1 unidade rara. A devolução máxima de cada material
+     * é metade do custo (arredondada para baixo); custos de 1 unidade nunca devolvem item.
      */
+    static int maximumGambiarraRefund(int originalCost) {
+        return Math.max(0, originalCost) / 2;
+    }
+
     private CraftSavings rollGambiarraSavings(String craftName,
             List<CraftMaterialCost> materialCosts) {
         Map<String, Integer> saved = new LinkedHashMap<>();
@@ -7280,7 +7694,9 @@ public final class RpgScreen extends JPanel {
                 if (cost.rarity != rarity)
                     continue;
                 int alreadySaved = saved.getOrDefault(cost.key, 0);
-                int availableToSave = Math.max(0, cost.amount - alreadySaved);
+                int maximumRefund = maximumGambiarraRefund(cost.amount);
+                int availableToSave = Math.max(0,
+                        Math.min(cost.amount - alreadySaved, maximumRefund - alreadySaved));
                 int amount = Math.min(remaining, availableToSave);
                 if (amount <= 0)
                     continue;
@@ -7434,9 +7850,7 @@ public final class RpgScreen extends JPanel {
             return;
         if (recipe.energyCost > 0 && !spendEnergy(recipe.energyCost, "craftar " + recipe.name))
             return;
-        CraftSavings savings = "orange_juice".equals(recipe.id)
-                ? new CraftSavings(new LinkedHashMap<>(), "", "")
-                : rollGambiarraSavings(recipe.name, getCraftMaterialCosts(recipe));
+        CraftSavings savings = rollGambiarraSavings(recipe.name, getCraftMaterialCosts(recipe));
         String customStoryTitle = null;
         String customStoryBody = null;
         switch (recipe.id) {
@@ -7477,8 +7891,6 @@ public final class RpgScreen extends JPanel {
                 updateStatusDisplay();
                 break;
             case "orange_juice": {
-                // O suco não pode receber economia da característica Gambiara:
-                // isso impediria o custo mínimo de 3 laranjas e permitiria farm infinito.
                 consumeCraftMaterial("Laranjas", 3, savings);
                 consumeCraftMaterial("Recipiente", 1, savings);
                 int die = rollDie(20);
@@ -7677,8 +8089,7 @@ public final class RpgScreen extends JPanel {
         if (progressionDay >= 8) {
             boolean knightCanReappear = knightDefeated && progressionDay >= 21
                     && !knightEncounterStarted && !secondRoomRandomKnightPending
-                    && currentDay - lastKnightRandomEncounterDay >= 3
-                    && currentDay >= nextProgressionKnightEncounterDay;
+                    && currentDay - lastKnightRandomEncounterDay >= 3;
             boolean knightScheduled = false;
             if (knightCanReappear) {
                 int knightChance = progressionDay > 28 ? 20 : 10;
@@ -7697,18 +8108,17 @@ public final class RpgScreen extends JPanel {
             // Antes de derrotar o Knight, este evento só pode gerar uma gosma.
             // Depois da vitória, a gosma continua podendo aparecer mesmo durante
             // o intervalo de 3 dias do Knight.
-            if (!knightScheduled && !secondRoomRandomGooPending
-                    && currentDay >= nextProgressionGooEncounterDay) {
+            if (!knightScheduled && !secondRoomRandomGooPending) {
                 boolean weeklyProgressionMilestone = (progressionDay - 8) % 7 == 0;
-                // Marcos semanais aumentam a chance, mas nunca garantem o encontro.
-                int gooChance = progressionGooChance(weeklyProgressionMilestone);
+                int gooChance = weeklyProgressionMilestone ? 100 : 10;
                 if (rollPercentage(gooChance,
                         weeklyProgressionMilestone
-                                ? "chance bônus semanal de encontrar uma gosma na sala 02"
+                                ? "evento semanal garantido de progressão: gosma na sala 02"
                                 : "chance de encontrar uma gosma na sala 02 ao acordar")) {
                     secondRoomRandomGooPending = true;
-                    addEvent("ENCONTRO // Uma gosma começou a investigar a sala circular. Ela aguardará sua próxima entrada na sala 02."
-                            + (weeklyProgressionMilestone ? " Chance bônus semanal: 15%, sem garantia." : ""));
+                    addEvent(
+                            "ENCONTRO // Uma gosma começou a investigar a sala circular. Ela aguardará sua próxima entrada na sala 02."
+                                    + (weeklyProgressionMilestone ? " Evento semanal de progressão: garantido." : ""));
                 }
             }
         }
@@ -8220,6 +8630,7 @@ public final class RpgScreen extends JPanel {
      */
     private void startCombat(CombatOrigin origin, boolean targetIsHuman) {
         inCombat = true;
+        resetCombatAttackCostEscalation();
         combatTargetIsHuman = targetIsHuman;
         combatOrigin = origin == null ? CombatOrigin.INITIAL_DUCT : origin;
         enemyTurnPending = false;
@@ -8239,16 +8650,12 @@ public final class RpgScreen extends JPanel {
         gooAttachedThisTurn = false;
         gooBonusNextGrab = false;
         defendingThisTurn = false;
-        if (isSnowLeopardProfile()) {
-            AudioManager.stop();
+        if (isSnowFight()) {
             SnowFightAudio.play("snow_fight.wav");
         } else {
-            SnowFightAudio.stop();
             AudioManager.playBattleMusic(isKnightCombat());
         }
-        String enemyName = targetIsHuman ? "oponente humano"
-                : combatOrigin == CombatOrigin.CUSTOM_PROFILE ? currentEnemyName()
-                : isKnightCombat() ? "Knight Latex" : "gosma branca";
+        String enemyName = targetIsHuman ? "oponente humano" : currentEnemyName();
         setStory("COMBATE // " + enemyName.toUpperCase(), "A criatura está diante de você. Ela se move de "
                 + "forma irregular, como se estivesse se preparando para atacar.");
         addEvent("COMBATE // " + (targetIsHuman ? "Oponente humano" : enemyName)
@@ -8268,6 +8675,7 @@ public final class RpgScreen extends JPanel {
                 return;
             }
         }
+        registerCombatAttackAction("BATER");
 
         boolean knightHoldingPlayer = isKnightCombat() && knightGrabbed;
         int aimRoll = knightHoldingPlayer ? 0 : rollDie(20);
@@ -8281,15 +8689,11 @@ public final class RpgScreen extends JPanel {
                     + aimSkill + ")" + (precisionPenalty > 0 ? " - penalidade do látex (1)" : "")
                     + " = **" + aim + "**. Mínimo: **" + minimumAim + "**. Resultado: **ERROU**.");
             lastDamageSummary = "Nenhum dano causado; o ataque errou.";
-            String miss;
-            if (combatOrigin == CombatOrigin.CUSTOM_PROFILE) {
-                miss = "Você tenta acertar " + currentEnemyName()
-                        + ", mas erra o golpe.";
-            } else if (isKnightCombat()) {
-                miss = "Você tenta acertar a criatura, mas ela esquiva de você.";
-            } else {
-                miss = "Você acaba errando a gosma...";
-            }
+            String miss = combatOrigin == CombatOrigin.CUSTOM_PROFILE
+                    ? "Você acaba errando " + currentEnemyName() + "..."
+                    : isKnightCombat()
+                            ? "Você tenta acertar a criatura, mas ela esquiva de você"
+                            : "Você acaba errando a gosma...";
             setStory("ATAQUE // ERROU", miss);
             addEvent(miss);
             finishPlayerTurn();
@@ -8310,8 +8714,6 @@ public final class RpgScreen extends JPanel {
         int damageRoll = rollDie(dieSides);
         int strengthValue = getStatValue("Força");
         int strengthBonus = getStrengthDamageBonus();
-        // A Chave de fenda usa somente 1d5 como dado próprio; não recebe mais +1 fixo.
-        // O modificador de Força continua sendo aplicado como nas demais armas.
         int weaponFlatBonus = 0;
         int damageBeforeWeakness = Math.max(0, damageRoll + strengthBonus + weaponFlatBonus);
         int damageAfterWeakness = applyWeaknessDamagePenalty(damageBeforeWeakness);
@@ -8333,7 +8735,20 @@ public final class RpgScreen extends JPanel {
             knightGrabDamage += damage;
         }
         String dialogue;
-        if (isKnightCombat()) {
+        if (combatOrigin == CombatOrigin.CUSTOM_PROFILE) {
+            String enemy = currentEnemyName();
+            if ("Guarda".equalsIgnoreCase(character.className)) {
+                dialogue = "Você golpeia " + enemy + " com o bastão de choque.";
+            } else if ("Chave de fenda".equals(equippedWeapon)) {
+                dialogue = "Você usa a chave de fenda para golpear " + enemy + ".";
+            } else if ("Faca".equals(equippedWeapon)) {
+                dialogue = "Você usa a faca para golpear " + enemy + ".";
+            } else if ("Soco".equals(equippedWeapon)) {
+                dialogue = "Você soca " + enemy + ".";
+            } else {
+                dialogue = "Você acerta " + enemy + " com seu canivete.";
+            }
+        } else if (isKnightCombat()) {
             dialogue = "Você acerta o Knight Latex, fazendo a criatura recuar com o impacto.";
         } else if ("Guarda".equalsIgnoreCase(character.className)) {
             dialogue = "Você bate seu bastão com tudo contra a gosma, e por sorte ele parece "
@@ -8439,6 +8854,11 @@ public final class RpgScreen extends JPanel {
             showCombatNotice("HP INSUFICIENTE", "Você não consegue usar Respirar com menos de 50% de HP.");
             return;
         }
+        // Respirar não é uma ação defensiva. Se algum estado de defesa antigo
+        // tiver sobrevivido a uma transição interrompida, ele não pode bloquear
+        // os debuffs do próximo ataque inimigo.
+        defendingThisTurn = false;
+        shieldDefendingThisTurn = false;
         breathsUsed++;
         int die = rollDie(4);
         int medicine = getSkillValue("Medicina");
@@ -8459,9 +8879,11 @@ public final class RpgScreen extends JPanel {
                     "Você não consegue preparar um super chute enquanto o Knight Latex mantém você agarrado.");
             return;
         }
-        if (!spendEnergy(6, "usar Super chute")) {
+        int superKickCost = getSuperKickEnergyCost();
+        if (!spendEnergy(superKickCost, "usar Super chute")) {
             return;
         }
+        registerCombatAttackAction("SUPER CHUTE");
         if (gooAttached && !gooAttachedToFoot) {
             int selfDamageDie = rollDieWithoutCondenado(3, "dano físico recebido pelo próprio jogador");
             String selfDamageText = "Como a gosma está grudada na sua mão, você acaba acertando a si mesmo ao tentar executar o chute. Dano físico recebido: **"
@@ -8476,30 +8898,25 @@ public final class RpgScreen extends JPanel {
         boolean knightHoldingPlayer = isKnightCombat() && knightGrabbed;
         int kickChance = isKnightCombat() && knightPrecisionAgilityPenalty ? 80 : 90;
         if (!knightHoldingPlayer && !rollPercentage(kickChance, "Super chute")) {
-            boolean standardGooCombat = !isKnightCombat()
-                    && combatOrigin != CombatOrigin.CUSTOM_PROFILE;
-            if (standardGooCombat) {
+            boolean customEnemy = combatOrigin == CombatOrigin.CUSTOM_PROFILE;
+            if (!isKnightCombat() && !customEnemy) {
                 gooAttached = true;
                 gooAttachedToFoot = true;
                 gooAttachedThisTurn = false;
                 gooDamageSinceAttachment = 0;
             }
-            String result;
-            if (isKnightCombat()) {
-                result = "Você tenta acertar um super chute, mas o Knight Latex se esquiva no último instante.";
-            } else if (combatOrigin == CombatOrigin.CUSTOM_PROFILE) {
-                result = "Você tenta acertar um super chute contra " + currentEnemyName()
-                        + ", mas erra o movimento.";
-            } else {
-                result = "Você tenta acertar um super chute, mas calcula mal o movimento. A gosma se lança e gruda no seu pé!";
-            }
+            String result = customEnemy
+                    ? "Você tenta acertar um super chute, mas " + currentEnemyName()
+                            + " consegue se esquivar no último instante."
+                    : isKnightCombat()
+                            ? "Você tenta acertar um super chute, mas o Knight Latex se esquiva no último instante."
+                            : "Você tenta acertar um super chute, mas calcula mal o movimento. A gosma se lança e gruda no seu pé!";
             setStory("ESPECIAL // FALHA CRÍTICA", result);
-            String missEvent = isKnightCombat()
-                    ? "COMBATE // Super chute falhou; o Knight Latex se esquivou."
-                    : combatOrigin == CombatOrigin.CUSTOM_PROFILE
-                            ? "COMBATE // Super chute falhou contra " + currentEnemyName() + "."
-                            : "COMBATE // Super chute falhou; a gosma grudou no pé do jogador.";
-            addEvent(missEvent);
+            addEvent(customEnemy
+                    ? "COMBATE // Super chute falhou; " + currentEnemyName() + " se esquivou."
+                    : isKnightCombat()
+                            ? "COMBATE // Super chute falhou; o Knight Latex se esquivou."
+                            : "COMBATE // Super chute falhou; a gosma grudou no pé do jogador.");
             finishPlayerTurn();
             return;
         }
@@ -8655,7 +9072,8 @@ public final class RpgScreen extends JPanel {
             return;
         }
         inCombat = false;
-        playExplorationMusic();
+        resetCombatAttackCostEscalation();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         exhaustionCheckPending = false;
         combatInputLocked = false;
@@ -8663,7 +9081,6 @@ public final class RpgScreen extends JPanel {
             combatDelayTimer.stop();
         knightDefeated = true;
         knightSkillUpgradePending = !knightSkillUpgradeUsed;
-        progressionKnightEncounterActive = false;
         knightEncounterStarted = false;
         knightBypassedAwaitingEntry = true;
         knightGrabbed = false;
@@ -8695,6 +9112,15 @@ public final class RpgScreen extends JPanel {
                 || combatOrigin == CombatOrigin.CUSTOM_PROFILE;
     }
 
+    private boolean isSnowFight() {
+        if (combatOrigin != CombatOrigin.CUSTOM_PROFILE)
+            return false;
+        String id = activeEnemyProfileId == null ? "" : activeEnemyProfileId;
+        String name = currentEnemyName();
+        return id.toLowerCase(java.util.Locale.ROOT).contains("snow")
+                || name.toLowerCase(java.util.Locale.ROOT).contains("snow");
+    }
+
     private void finishCustomCombat(boolean retreated) {
         finishCustomCombat(retreated, "");
     }
@@ -8704,20 +9130,19 @@ public final class RpgScreen extends JPanel {
         String enemy = currentEnemyName();
         String customVictoryDialogue = !retreated && combatOrigin == CombatOrigin.CUSTOM_PROFILE
                 ? mapEnemyVictoryDialogues.getOrDefault(activeEnemyProfileId, "") : "";
-        int completedCombatButtonId = pendingMapButtonAfterCombatId;
-        pendingMapButtonAfterCombatId = -1;
         boolean newlyDefeatedMapEnemy = !retreated
                 && combatOrigin == CombatOrigin.CUSTOM_PROFILE
                 && defeatedEnemyId != null && !defeatedEnemyId.isBlank()
                 && defeatedMapEnemyIds.add(defeatedEnemyId);
         inCombat = false;
+        resetCombatAttackCostEscalation();
         activeEnemyProfileId = "";
         configuredEnemyForcedAbilityIndex = -1;
         configuredEnemyActionBonus = 0;
         customEnemyGrabActive = false;
         customEnemyGrabAbilityIndex = -1;
         customEnemyGrabDamageTaken = 0;
-        playExplorationMusic();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         robotTurnPending = false;
         exhaustionCheckPending = false;
@@ -8753,21 +9178,6 @@ public final class RpgScreen extends JPanel {
         }
         updateSituationDisplay();
         rebuildRoomOptions();
-        if (!retreated && completedCombatButtonId > 0) {
-            MapLayout.RoomButton combatButton = findMapButton(completedCombatButtonId);
-            if (combatButton != null) {
-                applyMapButtonReputation(combatButton);
-                if (combatButton.targetRoomId > 0 && combatButton.targetRoomId != currentRoom) {
-                    MapLayout.Room destination = mapLayout().room(combatButton.targetRoomId);
-                    String travelText = result;
-                    if (destination != null) {
-                        travelText += "\n\nApós concluir o combate, você segue para "
-                                + destination.title + ".";
-                    }
-                    moveToMapRoom(combatButton.targetRoomId, travelText, false);
-                }
-            }
-        }
     }
 
     private void consumeKnightStun() {
@@ -8782,7 +9192,8 @@ public final class RpgScreen extends JPanel {
 
     private void gooRetreatAfterConversation() {
         inCombat = false;
-        playExplorationMusic();
+        resetCombatAttackCostEscalation();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         exhaustionCheckPending = false;
         combatInputLocked = false;
@@ -8818,12 +9229,13 @@ public final class RpgScreen extends JPanel {
     private boolean hasUsableEquippedShield() {
         if ("Escudo aprimorado".equals(equippedShield)) {
             return hasItem("Escudo aprimorado")
-                    && improvedShieldPhysicalDamageTaken < IMPROVED_SHIELD_PHYSICAL_CAPACITY
-                    && improvedShieldInfectionAbsorbed < IMPROVED_SHIELD_INFECTION_CAPACITY;
+                    && improvedShieldPhysicalDamageTaken < IRON_SHIELD_PHYSICAL_CAPACITY
+                    && improvedShieldInfectionAbsorbed < IRON_SHIELD_INFECTION_CAPACITY;
         }
         if ("Escudo de papelão".equals(equippedShield)) {
             return cardboardShieldActive && hasItem("Escudo de papelão")
-                    && shieldPhysicalDamageAbsorbed < 6 && shieldInfectionAbsorbed < 20;
+                    && shieldPhysicalDamageAbsorbed < CARDBOARD_SHIELD_PHYSICAL_CAPACITY
+                    && shieldInfectionAbsorbed < CARDBOARD_SHIELD_INFECTION_CAPACITY;
         }
         return false;
     }
@@ -8834,8 +9246,8 @@ public final class RpgScreen extends JPanel {
                     "O Knight Latex está mantendo você agarrado. Você precisa se soltar antes de conseguir erguer a guarda.");
             return;
         }
-        int energyDie = rollDieMinimumOne(2, "recuperação de energia ao defender");
-        int hpDie = rollDieMinimumOne(2, "recuperação de HP ao defender");
+        int energyDie = rollDie(2);
+        int hpDie = rollDie(2);
         int energyBefore = currentEnergy;
         int hpBefore = currentHp;
         currentEnergy = clamp(currentEnergy + energyDie, 0, getMaxEnergy());
@@ -8868,9 +9280,185 @@ public final class RpgScreen extends JPanel {
         if (combatOrigin == CombatOrigin.CUSTOM_PROFILE) {
             MapLayout.EnemyDefinition enemy = mapLayout().enemies.get(activeEnemyProfileId);
             if (enemy != null)
-                return enemy.maxHp;
+                return enemy.maxHp + getActiveMapEnemyDayBuffTotal(enemy.id, "hp");
         }
         return isKnightCombat() ? 28 : 14;
+    }
+
+    static int robotAttackOverheatChange(int moduleLevel) {
+        return 5 + Math.max(0, Math.min(4, moduleLevel)) * 5;
+    }
+
+    static int robotDisinfectionOverheatChange(int moduleLevel) {
+        switch (moduleLevel) {
+            case 1: return 0;
+            case 2: return 5;
+            case 3: return 10;
+            default: return -5;
+        }
+    }
+
+    static int robotCleaningOverheatChange() {
+        return 0;
+    }
+
+    static int robotItemOverheatChange() {
+        return 20;
+    }
+
+    static int robotCoolingAmount(int refrigerationLevel) {
+        switch (refrigerationLevel) {
+            case 1: return 15;
+            case 2: return 20;
+            default: return 10;
+        }
+    }
+
+    static int robotOverheatFailureChance(int heat) {
+        if (heat > 90) return 100;
+        if (heat > 60) return 50;
+        if (heat > 30) return 20;
+        return 0;
+    }
+
+    static int applyRobotOverheatDelta(int currentHeat, int delta) {
+        return Math.max(0, Math.min(100, currentHeat + delta));
+    }
+
+    static boolean robotShouldBeBroken(int heat) {
+        return heat >= 100;
+    }
+
+    static int robotRepairPlateCost(int upgradesMade) {
+        return 1 + Math.max(0, upgradesMade) / 3;
+    }
+
+    private JPanel createRobotOverheatCard() {
+        JPanel card = new JPanel(new BorderLayout(0, 5));
+        card.setOpaque(true);
+        card.setBackground(TERMINAL_BLACK);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(robotBroken ? new Color(220, 75, 65) : DIM_GREEN, 1),
+                BorderFactory.createEmptyBorder(7, 9, 7, 9)));
+        JLabel title = sectionHeading(robotBroken
+                ? "> MINI ROBÔ // OVERHEAT — QUEBRADO"
+                : "> MINI ROBÔ // OVERHEAT");
+        title.setForeground(robotBroken ? new Color(255, 120, 110) : TERMINAL_GREEN);
+        card.add(title, BorderLayout.NORTH);
+        JProgressBar bar = new JProgressBar(0, 100);
+        bar.setValue(clamp(robotOverheat, 0, 100));
+        bar.setStringPainted(true);
+        bar.setString(robotBroken ? "QUEBRADO // 100%" : robotOverheat + "% / 100%");
+        // Azul representa temperatura baixa; as cores avançam para amarelo,
+        // laranja e vermelho conforme o risco de superaquecimento aumenta.
+        bar.setForeground(robotBroken || robotOverheat > 90
+                ? new Color(220, 65, 55)
+                : robotOverheat > 60 ? new Color(225, 145, 50)
+                : robotOverheat > 30 ? new Color(205, 190, 65)
+                : new Color(75, 155, 220));
+        bar.setBackground(new Color(18, 28, 20));
+        bar.setBorder(BorderFactory.createLineBorder(DIM_GREEN, 1));
+        bar.setPreferredSize(new Dimension(120, 19));
+        card.add(bar, BorderLayout.CENTER);
+        int failureChance = robotOverheatFailureChance(robotOverheat);
+        String refrigerationName = robotRefrigerationModuleLevel == 0
+                ? "Base" : "V" + robotRefrigerationModuleLevel;
+        JLabel detail = new JLabel(robotBroken
+                ? "Turnos do robô pulados. Repare-o na base."
+                : "Risco de falha na próxima ação: " + failureChance + "% | Refrigeração: "
+                        + refrigerationName + " (−" + robotCoolingAmount(robotRefrigerationModuleLevel) + "%).");
+        detail.setFont(rpgFont(10, Font.PLAIN));
+        detail.setForeground(robotBroken ? new Color(255, 120, 110) : DIM_GREEN);
+        card.add(detail, BorderLayout.SOUTH);
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 88));
+        return card;
+    }
+
+    private boolean checkRobotActionOverheat(String action, int heatDelta) {
+        if (robotBroken || robotShouldBeBroken(robotOverheat)) {
+            robotBroken = true;
+            appendStorySection("MINI ROBÔ // QUEBRADO",
+                    "Seu robô cai no chão, sem responder aos comandos. Leve-o à base para repará-lo.");
+            addEvent("MINI ROBÔ // Ação bloqueada: o robô está quebrado.");
+            finishRobotTurn();
+            return false;
+        }
+        int chance = robotOverheatFailureChance(robotOverheat);
+        if (chance <= 0)
+            return true;
+        boolean failed = RANDOM.nextDouble() * 100.0 < chance;
+        lastRollSummary = "MINI ROBÔ // OverHeat " + robotOverheat + "%: risco de falha "
+                + chance + "% → " + (failed ? "FALHA" : "SUCESSO");
+        addEvent("MINI ROBÔ // " + action + ": OverHeat em " + robotOverheat
+                + "%, chance de falha " + chance + "%. Resultado: "
+                + (failed ? "ação falhou." : "ação executada.") );
+        updateSituationDisplay();
+        if (failed) {
+            applyRobotOverheatChange(heatDelta, action);
+            String message = robotBroken
+                    ? "Seu robô cai no chão, sem responder aos comandos. Será necessário repará-lo na base."
+                    : "Seu robô tenta ajudar na luta, mas acaba apenas tremendo inutilmente por causa do calor.";
+            appendStorySection("MINI ROBÔ // FALHA POR OVERHEAT", message);
+            finishRobotTurn();
+            return false;
+        }
+        return true;
+    }
+
+    private void applyRobotOverheatChange(int delta, String action) {
+        int before = robotOverheat;
+        robotOverheat = applyRobotOverheatDelta(robotOverheat, delta);
+        addEvent("MINI ROBÔ // OverHeat após " + action + ": " + before + "% → "
+                + robotOverheat + "% (" + formatSigned(delta) + ").");
+        if (!robotBroken && robotShouldBeBroken(robotOverheat)) {
+            robotBroken = true;
+            addEvent("MINI ROBÔ // SOBREAQUECIMENTO CRÍTICO: o robô atingiu 100% e quebrou. "
+                    + "Os próximos turnos serão pulados até o conserto na base.");
+            appendStorySection("MINI ROBÔ // QUEBRADO",
+                    "Seu robô cai no chão, sem responder aos comandos. Seus turnos serão pulados até que seja reparado na base.");
+        }
+        updateSituationDisplay();
+    }
+
+    private void robotCoolDown() {
+        if (!inCombat || !robotTurnPending || combatInputLocked || gameOver || robotBroken)
+            return;
+        int amount = robotCoolingAmount(robotRefrigerationModuleLevel);
+        int before = robotOverheat;
+        robotOverheat = Math.max(0, robotOverheat - amount);
+        int cooled = before - robotOverheat;
+        appendStorySection("MINI ROBÔ // RESFRIAMENTO",
+                "Seu robô fica parado, dissipando o calor dele ao ar, perdendo **" + cooled + "% de calor**. "
+                        + "OverHeat: " + before + "% → " + robotOverheat + "%. "
+                        + "O resfriamento não passa pelo teste de falha por calor.");
+        addEvent("MINI ROBÔ // Resfriamento usado. OverHeat: " + before + "% → "
+                + robotOverheat + "%; módulo de refrigeração V" + robotRefrigerationModuleLevel + ".");
+        updateSituationDisplay();
+        finishRobotTurn();
+    }
+
+    private void repairRobot() {
+        if (gameOver || inCombat || currentRoom != 1 || !baseUnlocked
+                || !isEngineer() || !hasItem("Mini robô") || !robotBroken)
+            return;
+        int cost = robotRepairPlateCost(robotTotalUpgrades);
+        if (inventory.getOrDefault("Placa de ferro", 0) < cost) {
+            setStory("BASE // REPARO DO MINI ROBÔ",
+                    "Você não possui placas de ferro suficientes. São necessárias **" + cost + "**.");
+            rebuildRoomOptions();
+            return;
+        }
+        removeItem("Placa de ferro", cost);
+        robotBroken = false;
+        robotOverheat = 1;
+        setStory("BASE // MINI ROBÔ REPARADO",
+                "Você substitui as peças queimadas e reorganiza os circuitos do mini robô. "
+                        + "Ele volta a funcionar com OverHeat em **1%**. Placas de ferro utilizadas: **" + cost + "**.");
+        addEvent("MINI ROBÔ // Reparo concluído na base. Custo: " + cost
+                + " placa(s) de ferro. OverHeat reiniciado em 1%.");
+        updateInventoryDisplay();
+        rebuildRoomOptions();
     }
 
     private int getRobotLatexCapacity() {
@@ -8889,15 +9477,15 @@ public final class RpgScreen extends JPanel {
     private String getRobotAttackDescription() {
         switch (robotAttackModuleLevel) {
             case 1:
-                return "1d4 (1–4)";
+                return "1d2+1";
             case 2:
-                return "2d2 (2–4)";
+                return "2d2+1";
             case 3:
-                return "1d6+2 (3–8)";
+                return "3d2";
             case 4:
-                return "1d2+1d4+2 (4–8)";
+                return "1d2+1d4+2";
             default:
-                return "1d2 (1–2)";
+                return "1d2";
         }
     }
 
@@ -8927,40 +9515,45 @@ public final class RpgScreen extends JPanel {
     private void robotAttack() {
         if (!inCombat || !robotTurnPending || combatInputLocked || gameOver)
             return;
+        int heatChange = robotAttackOverheatChange(robotAttackModuleLevel);
+        if (!checkRobotActionOverheat("ataque", heatChange))
+            return;
         int damage;
         String calculation;
         if (robotAttackModuleLevel == 0) {
-            int die = rollRobotDie(2, "módulo de ataque base");
+            int die = rollRobotDie(2, "ataque base do mini robô");
             damage = die;
             calculation = "1d2 = " + die + ".";
         } else if (robotAttackModuleLevel == 1) {
-            int die = rollRobotDie(4, "módulo de ataque V1");
-            damage = die;
-            calculation = "1d4 = " + die + ".";
+            int die = rollRobotDie(2, "módulo de ataque V1");
+            damage = die + 1;
+            calculation = "1d2 (" + die + ") + 1 = " + damage + ".";
         } else if (robotAttackModuleLevel == 2) {
-            int firstDie = rollRobotDie(2, "módulo de ataque V2 - dado 1");
-            int secondDie = rollRobotDie(2, "módulo de ataque V2 - dado 2");
-            damage = firstDie + secondDie;
-            calculation = "2d2 (" + firstDie + " + " + secondDie + ") = " + damage + ".";
+            int die1 = rollRobotDie(2, "primeiro dado do módulo de ataque V2");
+            int die2 = rollRobotDie(2, "segundo dado do módulo de ataque V2");
+            damage = die1 + die2 + 1;
+            calculation = "2d2 (" + die1 + " + " + die2 + ") + 1 = " + damage + ".";
         } else if (robotAttackModuleLevel == 3) {
-            int die = rollRobotDie(6, "módulo de ataque V3");
-            damage = die + 2;
-            calculation = "1d6 (" + die + ") + 2 = " + damage + ".";
+            int die1 = rollRobotDie(2, "primeiro dado do módulo de ataque V3");
+            int die2 = rollRobotDie(2, "segundo dado do módulo de ataque V3");
+            int die3 = rollRobotDie(2, "terceiro dado do módulo de ataque V3");
+            damage = die1 + die2 + die3;
+            calculation = "3d2 (" + die1 + " + " + die2 + " + " + die3 + ") = " + damage + ".";
         } else {
-            int firstDie = rollRobotDie(2, "módulo de ataque V4 - dado 1d2");
-            int secondDie = rollRobotDie(4, "módulo de ataque V4 - dado 1d4");
-            damage = firstDie + secondDie + 2;
-            calculation = "1d2 (" + firstDie + ") + 1d4 (" + secondDie + ") + 2 = " + damage + ".";
+            int die2 = rollRobotDie(2, "dado d2 do módulo de ataque V4");
+            int die4 = rollRobotDie(4, "dado d4 do módulo de ataque V4");
+            damage = die2 + die4 + 2;
+            calculation = "1d2 (" + die2 + ") + 1d4 (" + die4 + ") + 2 = " + damage + ".";
         }
 
         String enemyName = combatTargetIsHuman ? "seu oponente"
-                : isKnightCombat() ? "Knight Latex" : "a gosma branca";
+                : enemyDisplayName("a gosma branca");
         String enemyPreposition = combatTargetIsHuman ? "contra "
                 : isKnightCombat() ? "contra o " : "contra ";
         String enemyObject = combatTargetIsHuman ? "seu oponente"
-                : isKnightCombat() ? "Knight Latex" : "gosma branca";
-        String enemyObjectPreposition = combatTargetIsHuman ? "ao "
-                : isKnightCombat() ? "ao " : "à ";
+                : enemyDisplayName("gosma branca");
+        String enemyObjectPreposition = combatTargetIsHuman ? "contra "
+                : isKnightCombat() ? "contra o " : "contra ";
         gooEnemyHp = Math.max(0, gooEnemyHp - damage);
         String customGrabEscapeNotice = registerCustomEnemyGrabDamage(damage);
         if (gooAttached)
@@ -8979,12 +9572,14 @@ public final class RpgScreen extends JPanel {
         else
             checkAttachedGooRelease();
         if (gooEnemyHp <= 0) {
+            applyRobotOverheatChange(heatChange, "ataque");
             defeatGooEnemy();
             return;
         }
         appendStorySection("MINI ROBÔ // ATAQUE", result);
         addEvent("MINI ROBÔ // " + result + " " + calculation
                 + " HP restante: " + gooEnemyHp + "/" + enemyMaxHp + ".");
+        applyRobotOverheatChange(heatChange, "ataque");
         finishRobotTurn();
     }
 
@@ -8996,6 +9591,9 @@ public final class RpgScreen extends JPanel {
             robotEmptyLatex();
             return;
         }
+        int heatChange = robotDisinfectionOverheatChange(robotDisinfectionModuleLevel);
+        if (!checkRobotActionOverheat("remoção de infecção", heatChange))
+            return;
         if (currentInfection <= 0) {
             showCombatNotice("MINI ROBÔ // NADA PARA REMOVER", "Você não possui infecção para o robô retirar.");
             return;
@@ -9040,11 +9638,14 @@ public final class RpgScreen extends JPanel {
         appendStorySection("MINI ROBÔ // DESINFECÇÃO", result);
         addEvent("MINI ROBÔ // " + calculation + ". Infecção removida: " + removed
                 + "%. Látex armazenado: " + robotStoredLatex + "/" + capacity + "%.");
+        applyRobotOverheatChange(heatChange, "remoção de infecção");
         finishRobotTurn();
     }
 
     private void robotEmptyLatex() {
         if (!inCombat || !robotTurnPending || combatInputLocked || gameOver)
+            return;
+        if (!checkRobotActionOverheat("limpeza do compartimento", robotCleaningOverheatChange()))
             return;
         if (robotStoredLatex <= 0) {
             showCombatNotice("MINI ROBÔ // COMPARTIMENTO VAZIO", "O robô não possui látex armazenado.");
@@ -9055,6 +9656,7 @@ public final class RpgScreen extends JPanel {
         String result = "O robo vai para longe e deposita o latex que coletou de você no chão.";
         appendStorySection("MINI ROBÔ // DESCARTE", result);
         addEvent("MINI ROBÔ // O robô depositou " + deposited + "% de látex no chão. Compartimento vazio.");
+        applyRobotOverheatChange(robotCleaningOverheatChange(), "limpeza do compartimento");
         finishRobotTurn();
     }
 
@@ -9076,7 +9678,9 @@ public final class RpgScreen extends JPanel {
         robotTurnPending = false;
         enemyTurnPending = true;
         combatMenu = CombatMenu.MAIN;
-        addEvent("MINI ROBÔ // Ação concluída. Agora é a vez do inimigo.");
+        addEvent(robotBroken
+                ? "MINI ROBÔ // Unidade quebrada por OverHeat; os próximos turnos serão pulados."
+                : "MINI ROBÔ // Ação concluída. Agora é a vez do inimigo.");
         updateSituationDisplay();
         lockCombatForOneSecond();
     }
@@ -9172,6 +9776,8 @@ public final class RpgScreen extends JPanel {
         if (!inCombat || !robotTurnPending || combatInputLocked || gameOver
                 || !robotItemModuleUnlocked || item == null)
             return;
+        if (!checkRobotActionOverheat("uso de item", robotItemOverheatChange()))
+            return;
         String effect;
         if ("Jogador".equals(target) && "Laranjas".equals(item) && hasItem(item)) {
             removeItem(item, 1);
@@ -9212,19 +9818,15 @@ public final class RpgScreen extends JPanel {
             int precision = getSkillValue("Pontaria");
             int penalty = isKnightCombat() && knightPrecisionAgilityPenalty ? 1 : 0;
             int total = die + precision - penalty;
-            int defaultMinimum = isKnightCombat() ? 12 : 6;
-            int minimumDie = getCurrentEnemyPaperAirplaneMinDie();
-            boolean success = minimumDie > 0
-                    ? paperAirplaneMeetsDieMinimum(die, minimumDie) : total >= defaultMinimum;
+            int minimum = isKnightCombat() ? 12 : 6;
+            boolean success = total >= minimum;
             if (success)
                 enemyDistractedTurns = 1;
             effect = success ? "a criatura se distrai e perde o próximo turno"
                     : "a criatura não se distrai e continua focada em você";
             addEvent("MINI ROBÔ // Avião de papel: 1d20 (" + die + ") + Pontaria (" + precision
                     + ")" + (penalty > 0 ? " - penalidade do látex (1)" : "")
-                    + " = " + total + ". "
-                    + (minimumDie > 0 ? "Mínimo do dado: " + minimumDie + ". "
-                            : "Mínimo padrão do teste: " + defaultMinimum + ". ")
+                    + " = " + total + ". Necessário: " + minimum + ". "
                     + (success ? "Sucesso." : "Falha."));
         } else {
             showCombatNotice("MINI ROBÔ // ITEM INDISPONÍVEL",
@@ -9238,6 +9840,7 @@ public final class RpgScreen extends JPanel {
         appendStorySection("MINI ROBÔ // ITEM UTILIZADO", result);
         addEvent("MINI ROBÔ // " + result);
         lastDamageSummary = result;
+        applyRobotOverheatChange(robotItemOverheatChange(), "uso de item");
         finishRobotTurn();
     }
 
@@ -9245,16 +9848,17 @@ public final class RpgScreen extends JPanel {
         List<RobotUpgrade> upgrades = new ArrayList<>();
         if (robotAttackModuleLevel == 0) {
             upgrades.add(new RobotUpgrade("attack1", "Módulo de ataque V1",
-                    "5 Grampos de metal", "Dano do robô: 1d4 (mín. 1 / máx. 4).", 3));
+                    "6 Grampos de metal", "Dano do robô: 1d2+1.", 3));
         } else if (robotAttackModuleLevel == 1) {
             upgrades.add(new RobotUpgrade("attack2", "Módulo de ataque V2",
-                    "1 Placa de ferro", "Dano do robô: 2d2 (mín. 2 / máx. 4).", 5));
+                    "1 Placa de ferro", "Dano do robô: 2d2+1.", 5));
         } else if (robotAttackModuleLevel == 2) {
             upgrades.add(new RobotUpgrade("attack3", "Módulo de ataque V3",
-                    "2 Placas de ferro + 6 Grampos de metal", "Dano do robô: 1d6+2 (mín. 3 / máx. 8).", 8));
+                    "2 Placas de ferro + 12 Grampos de metal", "Dano do robô: 3d2.", 8));
         } else if (robotAttackModuleLevel == 3) {
             upgrades.add(new RobotUpgrade("attack4", "Módulo de ataque V4",
-                    "3 Placas de ferro + 1 Peso de academia", "Dano do robô: 1d2+1d4+2 (mín. 4 / máx. 8).", 10));
+                    "2 Chips de computador básicos + 3 Placas de ferro + 1 Peso de academia",
+                    "Dano do robô: 1d2+1d4+2. OverHeat por ataque: +25%.", 10));
         }
 
         if (robotDisinfectionModuleLevel == 0) {
@@ -9284,22 +9888,32 @@ public final class RpgScreen extends JPanel {
                     "2 Placas de ferro + 1 Livro de medicina",
                     "Permite que o robô utilize itens do inventário no jogador ou no inimigo.", 10));
         }
+        if (robotRefrigerationModuleLevel == 0) {
+            upgrades.add(new RobotUpgrade("refrigeration1", "Módulo de refrigeração V1",
+                    "2 Placas de ferro + 1 Chip de computador básico",
+                    "Resfria o OverHeat em 15% por ação.", 4));
+        } else if (robotRefrigerationModuleLevel == 1) {
+            upgrades.add(new RobotUpgrade("refrigeration2", "Módulo de refrigeração V2",
+                    "2 Placas de ferro + 3 Chips de computador básico",
+                    "Resfria o OverHeat em 20% por ação.", 8));
+        }
         return upgrades;
     }
 
     private boolean canUpgradeRobot(RobotUpgrade upgrade) {
-        if (currentEnergy <= upgrade.energyCost)
+        if (upgrade.energyCost > 0 && currentEnergy <= upgrade.energyCost)
             return false;
         switch (upgrade.id) {
             case "attack1":
-                return inventory.getOrDefault("Grampos de metal", 0) >= 5;
+                return inventory.getOrDefault("Grampos de metal", 0) >= 6;
             case "attack2":
                 return inventory.getOrDefault("Placa de ferro", 0) >= 1;
             case "attack3":
                 return inventory.getOrDefault("Placa de ferro", 0) >= 2
-                        && inventory.getOrDefault("Grampos de metal", 0) >= 6;
+                        && inventory.getOrDefault("Grampos de metal", 0) >= 12;
             case "attack4":
-                return inventory.getOrDefault("Placa de ferro", 0) >= 3
+                return inventory.getOrDefault("Chip de computador básico", 0) >= 2
+                        && inventory.getOrDefault("Placa de ferro", 0) >= 3
                         && hasItem("Peso de academia");
             case "disinfect1":
                 return inventory.getOrDefault("Pano limpo", 0) >= 2;
@@ -9320,6 +9934,12 @@ public final class RpgScreen extends JPanel {
             case "items":
                 return inventory.getOrDefault("Placa de ferro", 0) >= 2
                         && hasItem("Livro de medicina");
+            case "refrigeration1":
+                return inventory.getOrDefault("Placa de ferro", 0) >= 2
+                        && inventory.getOrDefault("Chip de computador básico", 0) >= 1;
+            case "refrigeration2":
+                return inventory.getOrDefault("Placa de ferro", 0) >= 2
+                        && inventory.getOrDefault("Chip de computador básico", 0) >= 3;
             default:
                 return false;
         }
@@ -9328,6 +9948,12 @@ public final class RpgScreen extends JPanel {
     private void openRobotUpgradeHud() {
         if (gameOver || inCombat || currentRoom != 1 || !baseUnlocked || !isEngineer())
             return;
+        if (robotBroken) {
+            setStory("BASE // MINI ROBÔ QUEBRADO",
+                    "Repare o mini robô antes de instalar novos módulos.");
+            rebuildRoomOptions();
+            return;
+        }
         Window owner = SwingUtilities.getWindowAncestor(this);
         JDialog dialog = new JDialog(owner);
         dialog.setUndecorated(true);
@@ -9373,7 +9999,8 @@ public final class RpgScreen extends JPanel {
             card.add(name);
             card.add(Box.createVerticalStrut(5));
             card.add(createCraftDetailLabel("CUSTO: " + upgrade.cost, detailWidth));
-            card.add(createCraftDetailLabel("ENERGIA: " + upgrade.energyCost, detailWidth));
+            card.add(createCraftDetailLabel("ENERGIA: "
+                    + (upgrade.energyCost == 0 ? "Sem custo" : upgrade.energyCost), detailWidth));
             card.add(Box.createVerticalStrut(4));
             card.add(createCraftDetailLabel("EFEITO: " + upgrade.utility, detailWidth));
             card.add(Box.createVerticalStrut(7));
@@ -9400,8 +10027,10 @@ public final class RpgScreen extends JPanel {
 
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
-        JLabel status = new JLabel("Energia atual: " + currentEnergy + " | Dia " + currentDay
-                + " | Látex armazenado: " + robotStoredLatex + "/" + getRobotLatexCapacity() + "%");
+        JLabel status = new JLabel("Energia: " + currentEnergy + " | Dia " + currentDay
+                + " | OverHeat: " + robotOverheat + "%" + (robotBroken ? " (QUEBRADO)" : "")
+                + " | Upgrades: " + robotTotalUpgrades
+                + " | Látex: " + robotStoredLatex + "/" + getRobotLatexCapacity() + "%");
         status.setFont(rpgFont(10, Font.PLAIN));
         status.setForeground(DIM_GREEN);
         footer.add(status, BorderLayout.CENTER);
@@ -9418,13 +10047,13 @@ public final class RpgScreen extends JPanel {
     private void applyRobotUpgrade(RobotUpgrade upgrade, JDialog dialog) {
         if (!canUpgradeRobot(upgrade))
             return;
-        if (!spendEnergy(upgrade.energyCost, "aprimorar o mini robô"))
+        if (upgrade.energyCost > 0 && !spendEnergy(upgrade.energyCost, "aprimorar o mini robô"))
             return;
         CraftSavings savings = rollGambiarraSavings(upgrade.name,
                 getRobotUpgradeMaterialCosts(upgrade));
         switch (upgrade.id) {
             case "attack1":
-                consumeCraftMaterial("Grampos de metal", 5, savings);
+                consumeCraftMaterial("Grampos de metal", 6, savings);
                 robotAttackModuleLevel = 1;
                 break;
             case "attack2":
@@ -9433,10 +10062,11 @@ public final class RpgScreen extends JPanel {
                 break;
             case "attack3":
                 consumeCraftMaterial("Placa de ferro", 2, savings);
-                consumeCraftMaterial("Grampos de metal", 6, savings);
+                consumeCraftMaterial("Grampos de metal", 12, savings);
                 robotAttackModuleLevel = 3;
                 break;
             case "attack4":
+                consumeCraftMaterial("Chip de computador básico", 2, savings);
                 consumeCraftMaterial("Placa de ferro", 3, savings);
                 consumeCraftMaterial("Peso de academia", 1, savings);
                 robotAttackModuleLevel = 4;
@@ -9474,9 +10104,20 @@ public final class RpgScreen extends JPanel {
                 consumeCraftMaterial("Livro de medicina", 1, savings);
                 robotItemModuleUnlocked = true;
                 break;
+            case "refrigeration1":
+                consumeCraftMaterial("Placa de ferro", 2, savings);
+                consumeCraftMaterial("Chip de computador básico", 1, savings);
+                robotRefrigerationModuleLevel = 1;
+                break;
+            case "refrigeration2":
+                consumeCraftMaterial("Placa de ferro", 2, savings);
+                consumeCraftMaterial("Chip de computador básico", 3, savings);
+                robotRefrigerationModuleLevel = 2;
+                break;
             default:
                 return;
         }
+        robotTotalUpgrades++;
         if (dialog != null)
             dialog.dispose();
         String result = "Você termina de instalar **" + upgrade.name + "** no mini robô. "
@@ -9488,6 +10129,7 @@ public final class RpgScreen extends JPanel {
     }
 
     private void finishPlayerTurn() {
+        applyNonAttackCombatActionRecovery();
         updateStatusDisplay();
         if (currentEnergy <= 0) {
             triggerEnergyGameOver();
@@ -9502,7 +10144,7 @@ public final class RpgScreen extends JPanel {
             return;
         }
 
-        if (hasEngineerRobot()) {
+        if (hasEngineerRobot() && !robotBroken && !robotShouldBeBroken(robotOverheat)) {
             robotTurnPending = true;
             enemyTurnPending = false;
             robotTurnCount++;
@@ -9512,6 +10154,13 @@ public final class RpgScreen extends JPanel {
             appendStorySection("MINI ROBÔ // TURNO", robotMessage);
             addEvent("COMBATE // " + robotMessage + ".");
         } else {
+            if (hasEngineerRobot() && (robotBroken || robotShouldBeBroken(robotOverheat))) {
+                robotBroken = true;
+                robotTurnPending = false;
+                appendStorySection("MINI ROBÔ // TURNO PULADO",
+                        "Seu robô cai no chão, sem responder aos comandos. Ele precisa ser reparado na base.");
+                addEvent("COMBATE // Turno do mini robô pulado: unidade quebrada por OverHeat.");
+            }
             enemyTurnPending = true;
             addEvent("COMBATE // Sua ação terminou. Aguarde o intervalo e clique em PROSSEGUIR.");
         }
@@ -9526,7 +10175,7 @@ public final class RpgScreen extends JPanel {
         }
         enemyTurnPending = false;
         addEvent("COMBATE // PROSSEGUIR: resolvendo a ação de "
-                + (isKnightCombat() ? "Knight Latex." : "gosma."));
+                + currentEnemyName() + ".");
         lastEnemyNarrative = "";
         enemyTurn();
         if (gameOver) {
@@ -9549,10 +10198,15 @@ public final class RpgScreen extends JPanel {
         if (!inCombat || gameOver)
             return;
         if (!equipmentBreakNeedsAcknowledgement && !lastEnemyNarrative.isBlank()) {
-            setStory(isKnightCombat() ? "KNIGHT LATEX // AÇÃO" : "INIMIGO // AÇÃO DA GOSMA", lastEnemyNarrative);
+            setStory("INIMIGO // " + currentEnemyName().toUpperCase() + " // AÇÃO", lastEnemyNarrative);
         }
         equipmentBreakNeedsAcknowledgement = false;
         advancePlayerDebuffRound();
+        // A defesa vale somente para o ataque inimigo que acabou de ser resolvido.
+        // Limpa aqui (e não em finishPlayerTurn), pois o turno do Mini Robô pode
+        // acontecer entre a ação do jogador e o ataque do inimigo.
+        defendingThisTurn = false;
+        shieldDefendingThisTurn = false;
         if (currentEnergy * 5 < getMaxEnergy()) {
             exhaustionCheckPending = true;
             enemyTurnPending = false;
@@ -9561,7 +10215,8 @@ public final class RpgScreen extends JPanel {
                             + exhaustionDifficulty + ".");
         } else {
             exhaustionCheckPending = false;
-            addEvent("COMBATE // Turno da gosma encerrado. Você pode agir novamente.");
+            addEvent("COMBATE // Turno de " + currentEnemyName()
+                    + " encerrado. Você pode agir novamente.");
         }
         combatMenu = CombatMenu.MAIN;
         updateSituationDisplay();
@@ -9634,7 +10289,7 @@ public final class RpgScreen extends JPanel {
 
         if (enemyDistractedTurns > 0) {
             enemyDistractedTurns--;
-            String enemyName = isKnightCombat() ? "O Knight Latex" : "A gosma";
+            String enemyName = enemySubjectName();
             String result = enemyName + " acompanha o avião de papel com o olhar e perde este turno, distraído.";
             lastEnemyNarrative = result;
             lastDamageSummary = enemyName + " perdeu um turno por causa do avião de papel.";
@@ -9647,15 +10302,16 @@ public final class RpgScreen extends JPanel {
 
         if (gooConfusedTurns > 0) {
             gooConfusedTurns--;
-            String enemyName = combatTargetIsHuman ? "Seu oponente" : "A gosma";
+            String enemyName = combatTargetIsHuman ? "Seu oponente" : enemySubjectName();
             String result = combatTargetIsHuman
                     ? "Seu oponente parece ficar confuso, processando suas palavras. "
                             + "Ele não consegue agir neste turno. Turnos restantes: " + gooConfusedTurns + "."
-                    : "A gosma parece ficar confusa, processando suas palavras. "
-                            + "Ela não consegue agir neste turno. Turnos restantes: " + gooConfusedTurns + ".";
+                    : enemyName + " parece ficar confuso, processando suas palavras. "
+                            + "Não consegue agir neste turno. Turnos restantes: " + gooConfusedTurns + ".";
             lastEnemyNarrative = result;
             lastDamageSummary = enemyName + " perdeu um turno por estar confuso(a).";
-            setStory(combatTargetIsHuman ? "INIMIGO // OPONENTE CONFUSO" : "INIMIGO // GOSMA CONFUSA", result);
+            setStory(combatTargetIsHuman ? "INIMIGO // OPONENTE CONFUSO"
+                    : "INIMIGO // " + enemyName.toUpperCase() + " CONFUSO", result);
             addEvent("INIMIGO // " + enemyName + " perdeu um turno por causa da conversa. Restantes: "
                     + gooConfusedTurns + ".");
             defendingThisTurn = false;
@@ -9739,23 +10395,69 @@ public final class RpgScreen extends JPanel {
         }
     }
 
-    private Map<String, Integer> loadMapEnemyPaperAirplaneMinDice() {
-        Map<String, Integer> result = new LinkedHashMap<>();
-        MapLayout currentMap = mapLayout();
-        if (currentMap == null || currentMap.enemies == null) return result;
-        for (MapLayout.EnemyDefinition enemy : currentMap.enemies.values()) {
-            if (enemy == null || enemy.id == null || enemy.id.isBlank()) continue;
-            int minimum = MapEnemyAbilityRules.getPaperAirplaneMinDie(
-                    MapLayout.findGameMapFile(), enemy.id);
-            if (minimum != 0) result.put(enemy.id, minimum);
-        }
-        return result;
+    private String mapEnemyDayBuffKey(String enemyId, int index,
+            MapEnemyAbilityRules.DayBuffConfig buff) {
+        return enemyId + "|" + index + "|" + buff.afterDay + "|" + buff.roomId
+                + "|" + buff.chancePercent + "|" + buff.hpBonus + "|" + buff.damageBonus
+                + "|" + buff.infectionBonusPercent;
     }
 
-    private int getCurrentEnemyPaperAirplaneMinDie() {
-        if (combatOrigin != CombatOrigin.CUSTOM_PROFILE || activeEnemyProfileId == null
-                || activeEnemyProfileId.isBlank()) return 0;
-        return mapEnemyPaperAirplaneMinDice.getOrDefault(activeEnemyProfileId, 0);
+    static boolean shouldRollMapEnemyDayBuff(int progressionDay, int lastRollDay,
+            boolean alreadyActive, int afterDay, int configuredRoomId, int currentRoomId) {
+        return !alreadyActive && progressionDay >= Math.max(1, afterDay)
+                && (configuredRoomId <= 0 || configuredRoomId == currentRoomId)
+                && lastRollDay < progressionDay;
+    }
+
+    static boolean mapEnemyDayBuffChanceSucceeds(int roll, int chancePercent) {
+        return roll >= 1 && roll <= 100 && roll <= Math.max(0, Math.min(100, chancePercent));
+    }
+
+    private void resolveEligibleMapEnemyDayBuffs(MapLayout.EnemyDefinition enemy) {
+        if (enemy == null) return;
+        List<MapEnemyAbilityRules.DayBuffConfig> buffs =
+                MapEnemyAbilityRules.getDayBuffConfigs(mapEnemyDayBuffConfigs, enemy.id);
+        int progressionDay = getProgressionDay();
+        for (int index = 0; index < buffs.size(); index++) {
+            MapEnemyAbilityRules.DayBuffConfig buff = buffs.get(index);
+            String key = mapEnemyDayBuffKey(enemy.id, index, buff);
+            if (!shouldRollMapEnemyDayBuff(progressionDay,
+                    lastMapEnemyDayBuffRollDays.getOrDefault(key, 0),
+                    activeMapEnemyDayBuffKeys.contains(key), buff.afterDay, buff.roomId, currentRoom))
+                continue;
+            lastMapEnemyDayBuffRollDays.put(key, progressionDay);
+            int roll = RANDOM.nextInt(100) + 1;
+            if (mapEnemyDayBuffChanceSucceeds(roll, buff.chancePercent)) {
+                activeMapEnemyDayBuffKeys.add(key);
+                addEvent("BUFF DIÁRIO // " + enemy.name + " recebeu um fortalecimento permanente "
+                        + "após o dia " + buff.afterDay + " (rolagem " + roll + "/100): HP +"
+                        + buff.hpBonus + ", dano +" + buff.damageBonus + ", infecção +"
+                        + buff.infectionBonusPercent + "%. Os buffs anteriores permanecem acumulados.");
+            } else {
+                addEvent("BUFF DIÁRIO // " + enemy.name + " não recebeu o fortalecimento do dia "
+                        + progressionDay + " (chance " + buff.chancePercent + "%, rolagem " + roll
+                        + "). Poderá tentar novamente em outro dia, ao encontrá-lo na sala configurada.");
+            }
+        }
+    }
+
+    private int getActiveMapEnemyDayBuffTotal(String enemyId, String type) {
+        if (enemyId == null || enemyId.isBlank()) return 0;
+        List<MapEnemyAbilityRules.DayBuffConfig> buffs =
+                MapEnemyAbilityRules.getDayBuffConfigs(mapEnemyDayBuffConfigs, enemyId);
+        int total = 0;
+        for (int index = 0; index < buffs.size(); index++) {
+            MapEnemyAbilityRules.DayBuffConfig buff = buffs.get(index);
+            if (!activeMapEnemyDayBuffKeys.contains(mapEnemyDayBuffKey(enemyId, index, buff)))
+                continue;
+            switch (type) {
+                case "hp" -> total += buff.hpBonus;
+                case "damage" -> total += buff.damageBonus;
+                case "infection" -> total += buff.infectionBonusPercent;
+                default -> { }
+            }
+        }
+        return total;
     }
 
     private MapEnemyAbilityRules.AbilityConfig getCustomAbilityConfig(String enemyId, int abilityIndex) {
@@ -9784,10 +10486,8 @@ public final class RpgScreen extends JPanel {
         }
     }
 
-    private boolean isCustomEnemyAbilityEligible(MapLayout.EnemyDefinition enemy, int abilityIndex,
-            boolean checkRandomActivation) {
+    private boolean isCustomEnemyAbilityEligible(MapLayout.EnemyDefinition enemy, int abilityIndex) {
         MapEnemyAbilityRules.AbilityConfig config = getCustomAbilityConfig(enemy.id, abilityIndex);
-        if (checkRandomActivation && !config.randomEnabled) return false;
         int uses = customEnemyAbilityUses.getOrDefault(abilityIndex, 0);
         int lastUsedTurn = customEnemyAbilityLastUsedTurn.getOrDefault(abilityIndex, -1);
         boolean cooldownReady = lastUsedTurn < 0
@@ -9797,78 +10497,7 @@ public final class RpgScreen extends JPanel {
                 && matchesConfiguredHpLimit(config.minEnemyHp, gooEnemyHp, enemy.maxHp, true)
                 && matchesConfiguredHpLimit(config.maxEnemyHp, gooEnemyHp, enemy.maxHp, false)
                 && matchesConfiguredHpLimit(config.minPlayerHp, currentHp, getMaxHp(), true)
-                && matchesConfiguredHpLimit(config.maxPlayerHp, currentHp, getMaxHp(), false)
-                && matchesConfiguredReputationLimit(config.minReputation,
-                        mapEnemyReputations.getOrDefault(enemy.id, 0), true)
-                && matchesConfiguredReputationLimit(config.maxReputation,
-                        mapEnemyReputations.getOrDefault(enemy.id, 0), false);
-    }
-
-    private boolean matchesConfiguredReputationLimit(String rawLimit, int reputation, boolean minimum) {
-        if (rawLimit == null || rawLimit.isBlank()) return true;
-        try {
-            int threshold = Integer.parseInt(rawLimit.trim());
-            return minimum ? reputation >= threshold : reputation <= threshold;
-        } catch (NumberFormatException ignored) {
-            return true;
-        }
-    }
-
-    private int getMapEnemyReputation(String enemyId) {
-        return enemyId == null || enemyId.isBlank() ? 0
-                : mapEnemyReputations.getOrDefault(enemyId, 0);
-    }
-
-    private boolean isMapButtonVisibleByReputation(MapLayout.RoomButton button) {
-        MapReputationRules.ButtonRule rule = MapReputationRules.getButtonRule(
-                mapButtonReputationRules, button.id);
-        boolean hasNpc = rule.affectedEnemyId != null && !rule.affectedEnemyId.isBlank();
-        return MapReputationRules.isVisibleAtReputation(
-                rule, hasNpc ? getMapEnemyReputation(rule.affectedEnemyId) : 0, hasNpc);
-    }
-
-    /** Aplica a perda de reputação configurada quando qualquer teste do botão falha. */
-    private void applyMapButtonFailureReputation(MapLayout.RoomButton button) {
-        if (button == null) return;
-        MapReputationRules.ButtonRule rule = MapReputationRules.getButtonRule(
-                mapButtonReputationRules, button.id);
-        if (rule.affectedEnemyId == null || rule.affectedEnemyId.isBlank()
-                || rule.reputationRemovedOnFailure <= 0) return;
-        int before = getMapEnemyReputation(rule.affectedEnemyId);
-        int after = MapReputationRules.applyFailedUse(rule, before);
-        mapEnemyReputations.put(rule.affectedEnemyId, after);
-        if (after != before) {
-            MapLayout.EnemyDefinition enemy = mapLayout().enemies.get(rule.affectedEnemyId);
-            String name = enemy == null ? rule.affectedEnemyId : enemy.name;
-            addEvent("REPUTAÇÃO // Falha no botão " + button.label + ": " + name
-                    + " perdeu " + (before - after) + " ponto(s) (" + before + " → " + after + ").");
-        }
-    }
-
-    /** Aplica alterações de reputação somente após a ação do botão ser concluída com sucesso. */
-    private void applyMapButtonReputation(MapLayout.RoomButton button) {
-        if (button == null) return;
-        MapReputationRules.ButtonRule rule = MapReputationRules.getButtonRule(
-                mapButtonReputationRules, button.id);
-        if (rule.affectedEnemyId == null || rule.affectedEnemyId.isBlank()) return;
-        if (rule.reputationGiven <= 0 && rule.reputationRemoved <= 0) return;
-        int before = getMapEnemyReputation(rule.affectedEnemyId);
-        int after = MapReputationRules.applySuccessfulUse(rule, before);
-        mapEnemyReputations.put(rule.affectedEnemyId, after);
-        if (after != before) {
-            MapLayout.EnemyDefinition enemy = mapLayout().enemies.get(rule.affectedEnemyId);
-            String name = enemy == null ? rule.affectedEnemyId : enemy.name;
-            addEvent("REPUTAÇÃO // " + name + ": " + before + " → " + after + ".");
-        }
-    }
-
-    /** Executa o destino opcional depois que a ação (e seus efeitos) foi concluída. */
-    private void finishSuccessfulMapButton(MapLayout.RoomButton button) {
-        applyMapButtonReputation(button);
-        if (button != null && button.action != MapLayout.ButtonAction.MOVE
-                && button.targetRoomId > 0 && button.targetRoomId != currentRoom) {
-            moveToMapRoom(button.targetRoomId, "", false);
-        }
+                && matchesConfiguredHpLimit(config.maxPlayerHp, currentHp, getMaxHp(), false);
     }
 
     /** Registra dano acumulado contra o inimigo enquanto o jogador está agarrado. */
@@ -9915,7 +10544,8 @@ public final class RpgScreen extends JPanel {
             return;
         }
 
-        int infection = Math.max(0, config.grabPerTurnInfection);
+        int infection = Math.max(0, config.grabPerTurnInfection)
+                + getActiveMapEnemyDayBuffTotal(enemy.id, "infection");
         if (defendingThisTurn) infection = (int) Math.ceil(infection / 2.0);
         String narrative = config.grabHeldText == null || config.grabHeldText.isBlank()
                 ? enemy.name + " continua mantendo você agarrado, dificultando seus movimentos."
@@ -9946,45 +10576,36 @@ public final class RpgScreen extends JPanel {
             return;
         }
 
-        int forcedAbilityIndex = configuredEnemyForcedAbilityIndex;
-        configuredEnemyForcedAbilityIndex = -1;
-
-        // A seleção aleatória só considera habilidades marcadas como "Ativada no aleatório = Sim".
-        List<Integer> randomEligibleIndexes = new ArrayList<>();
+        List<Integer> eligibleIndexes = new ArrayList<>();
         for (int index = 0; index < enemy.abilities.size(); index++) {
-            if (isCustomEnemyAbilityEligible(enemy, index, true)) {
-                randomEligibleIndexes.add(index);
-            }
+            if (isCustomEnemyAbilityEligible(enemy, index)) eligibleIndexes.add(index);
         }
-
-        int chosenIndex = -1;
-        // Uma habilidade marcada como não aleatória ainda pode ser usada quando
-        // tiver sido explicitamente chamada pela configuração "Próxima habilidade".
-        if (forcedAbilityIndex >= 0 && forcedAbilityIndex < enemy.abilities.size()
-                && isCustomEnemyAbilityEligible(enemy, forcedAbilityIndex, false)) {
-            chosenIndex = forcedAbilityIndex;
-            addEvent("INIMIGO // Sequência programada: " + enemy.name
-                    + " deve usar " + enemy.abilities.get(chosenIndex).name + " neste turno.");
-        } else {
-            if (forcedAbilityIndex >= 0) {
-                addEvent("INIMIGO // A habilidade programada não atende às condições de HP, cooldown ou usos; outra habilidade ativada no aleatório será escolhida.");
-            }
-            if (!randomEligibleIndexes.isEmpty()) {
-                chosenIndex = randomEligibleIndexes.get(RANDOM.nextInt(randomEligibleIndexes.size()));
-            }
-        }
-
-        if (chosenIndex < 0) {
+        if (eligibleIndexes.isEmpty()) {
             String result = enemy.name + " procura uma abertura, mas nenhuma habilidade está disponível neste turno."
-                    + " Verifique Ativada no aleatório, Próxima habilidade, condições de HP, cooldown e limite de usos.";
+                    + " As condições de HP, cooldown ou limite de usos podem estar impedindo as ações.";
             lastEnemyNarrative = result;
-            lastDamageSummary = enemy.name + " não encontrou uma habilidade elegível.";
-            addEvent("INIMIGO // " + enemy.name + " não encontrou habilidade elegível: verifique ativação aleatória, sequência e condições da habilidade.");
+            lastDamageSummary = enemy.name + " não encontrou uma habilidade elegível (HP/cooldown/usos).";
+            addEvent("INIMIGO // " + enemy.name + " não encontrou habilidade elegível: condições de HP, cooldown ou limite de usos.");
             setStory("INIMIGO // " + enemy.name.toUpperCase() + " // AGUARDANDO", result);
             defendingThisTurn = false;
             shieldDefendingThisTurn = false;
             updateSituationDisplay();
             return;
+        }
+
+        int forcedAbilityIndex = configuredEnemyForcedAbilityIndex;
+        configuredEnemyForcedAbilityIndex = -1;
+        int chosenIndex;
+        if (forcedAbilityIndex >= 0 && forcedAbilityIndex < enemy.abilities.size()
+                && eligibleIndexes.contains(forcedAbilityIndex)) {
+            chosenIndex = forcedAbilityIndex;
+            addEvent("INIMIGO // Sequência programada: " + enemy.name
+                    + " deve usar " + enemy.abilities.get(chosenIndex).name + " neste turno.");
+        } else {
+            if (forcedAbilityIndex >= 0) {
+                addEvent("INIMIGO // A habilidade programada não atende às condições de HP; outra habilidade elegível será escolhida.");
+            }
+            chosenIndex = eligibleIndexes.get(RANDOM.nextInt(eligibleIndexes.size()));
         }
         MapLayout.EnemyAbility ability = enemy.abilities.get(chosenIndex);
         MapEnemyAbilityRules.AbilityConfig config = getCustomAbilityConfig(enemy.id, chosenIndex);
@@ -10017,6 +10638,10 @@ public final class RpgScreen extends JPanel {
                 ability.healingDice, ability.healing, ability.name + " // cura");
         int infection = Math.max(0, ability.infection)
                 + (config.grabEnabled ? Math.max(0, config.grabStartInfection) : 0);
+        if (combatOrigin == CombatOrigin.CUSTOM_PROFILE) {
+            damage += getActiveMapEnemyDayBuffTotal(enemy.id, "damage");
+            infection += getActiveMapEnemyDayBuffTotal(enemy.id, "infection");
+        }
         int nextActionBonus = configuredEnemyActionBonus;
         configuredEnemyActionBonus = 0;
         if (damage > 0) {
@@ -10351,47 +10976,56 @@ public final class RpgScreen extends JPanel {
         String breakDescription = "";
 
         if ("Escudo aprimorado".equals(shieldName)) {
-            improvedShieldPhysicalDamageTaken = Math.min(IMPROVED_SHIELD_PHYSICAL_CAPACITY, improvedShieldPhysicalDamageTaken + physicalAbsorbed);
-            int infectionCapacity = Math.max(0, IMPROVED_SHIELD_INFECTION_CAPACITY - improvedShieldInfectionAbsorbed);
+            improvedShieldPhysicalDamageTaken = Math.min(IRON_SHIELD_PHYSICAL_CAPACITY,
+                    improvedShieldPhysicalDamageTaken + physicalAbsorbed);
+            int infectionCapacity = Math.max(0,
+                    IRON_SHIELD_INFECTION_CAPACITY - improvedShieldInfectionAbsorbed);
             infectionAbsorbed = Math.min(infectionImpact, infectionCapacity);
             improvedShieldInfectionAbsorbed += infectionAbsorbed;
             infectionSpill = infectionImpact - infectionAbsorbed;
-            if (improvedShieldPhysicalDamageTaken >= IMPROVED_SHIELD_PHYSICAL_CAPACITY) {
+            if (improvedShieldPhysicalDamageTaken >= IRON_SHIELD_PHYSICAL_CAPACITY) {
                 shieldBroken = true;
-                breakDescription = "As placas de ferro do seu escudo se soltam totalmente danificadas, enquanto a parte de papelão que estava dentro dele está totalmente destruída, você joga ele para longe já que está sem utilidade";
+                breakDescription = "As placas de ferro do seu escudo se soltam totalmente danificadas, enquanto a parte de papelão que estava dentro dele está destruída. Você o joga para longe, já que está sem utilidade.";
                 removeItem("Escudo aprimorado", 1);
                 improvedShieldPhysicalDamageTaken = 0;
                 improvedShieldInfectionAbsorbed = 0;
-            } else if (improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY) {
+            } else if (improvedShieldInfectionAbsorbed >= IRON_SHIELD_INFECTION_CAPACITY) {
                 shieldSaturated = true;
-                breakDescription = "Seu escudo está cheio de latex, você o deixa de canto para retirar o latex depois, pois o material dele é bem valioso para jogar fora";
+                breakDescription = "Seu escudo está cheio de látex, você o deixa de canto para retirar o látex depois, pois o material dele é bem valioso para jogar fora.";
             }
-            addEvent("EQUIPAMENTO // Escudo aprimorado recebeu **1 de dano físico** ("
-                    + improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + ") durante o PARRY.");
-            addEvent("EQUIPAMENTO // Escudo aprimorado absorveu **" + infectionAbsorbed
-                    + "% de infecção** (" + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + ").");
+            addEvent("EQUIPAMENTO // Escudo de ferro recebeu **1 de dano físico** ("
+                    + improvedShieldPhysicalDamageTaken + "/" + IRON_SHIELD_PHYSICAL_CAPACITY
+                    + ") durante o PARRY.");
+            addEvent("EQUIPAMENTO // Escudo de ferro absorveu **" + infectionAbsorbed
+                    + "% de infecção** (" + improvedShieldInfectionAbsorbed + "/"
+                    + IRON_SHIELD_INFECTION_CAPACITY + ").");
         } else {
-            int physicalRoom = Math.max(0, 6 - shieldPhysicalDamageAbsorbed);
+            int physicalRoom = Math.max(0,
+                    CARDBOARD_SHIELD_PHYSICAL_CAPACITY - shieldPhysicalDamageAbsorbed);
             physicalAbsorbed = Math.min(1, physicalRoom);
             shieldPhysicalDamageAbsorbed += physicalAbsorbed;
-            int infectionCapacity = Math.max(0, 20 - shieldInfectionAbsorbed);
+            int infectionCapacity = Math.max(0,
+                    CARDBOARD_SHIELD_INFECTION_CAPACITY - shieldInfectionAbsorbed);
             infectionAbsorbed = Math.min(infectionImpact, infectionCapacity);
             shieldInfectionAbsorbed += infectionAbsorbed;
             infectionSpill = infectionImpact - infectionAbsorbed;
-            if (shieldPhysicalDamageAbsorbed >= 6 || shieldInfectionAbsorbed >= 20) {
+            if (shieldPhysicalDamageAbsorbed >= CARDBOARD_SHIELD_PHYSICAL_CAPACITY
+                    || shieldInfectionAbsorbed >= CARDBOARD_SHIELD_INFECTION_CAPACITY) {
                 shieldBroken = true;
                 breakDescription = "O escudo de papelão não resiste ao impacto e se quebra.";
                 cardboardShieldActive = false;
                 removeItem("Escudo de papelão", 1);
             }
             addEvent("EQUIPAMENTO // Escudo de papelão recebeu **" + physicalAbsorbed
-                    + " de dano físico** (" + shieldPhysicalDamageAbsorbed + "/6) durante o PARRY.");
+                    + " de dano físico** (" + shieldPhysicalDamageAbsorbed + "/"
+                    + CARDBOARD_SHIELD_PHYSICAL_CAPACITY + ") durante o PARRY.");
             addEvent("EQUIPAMENTO // Escudo de papelão absorveu **" + infectionAbsorbed
-                    + "% de infecção** (" + shieldInfectionAbsorbed + "/20).");
+                    + "% de infecção** (" + shieldInfectionAbsorbed + "/"
+                    + CARDBOARD_SHIELD_INFECTION_CAPACITY + ").");
         }
 
-        // The attack was parried; any infection beyond the shield's capacity reaches
-        // the player.
+        // O ataque foi aparado; qualquer infecção além da capacidade do escudo
+        // ainda alcança o jogador.
         shieldDefendingThisTurn = false;
         defendingThisTurn = false;
         if (infectionSpill > 0) {
@@ -10410,7 +11044,7 @@ public final class RpgScreen extends JPanel {
             pendingStoryAction = this::finishEnemyTurn;
         } else if (shieldSaturated) {
             lastEnemyNarrative += " " + breakDescription
-                    + ". O escudo permanece no inventário, mas não pode ser usado até que o látex seja removido na base para menos de 25%";
+                    + " O escudo permanece no inventário, mas não pode ser usado até que o látex seja removido na base.";
             equipmentBreakNeedsAcknowledgement = true;
             pendingStoryAction = this::finishEnemyTurn;
         }
@@ -10508,7 +11142,8 @@ public final class RpgScreen extends JPanel {
             return;
         }
         inCombat = false;
-        playExplorationMusic();
+        resetCombatAttackCostEscalation();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         robotTurnPending = false;
         combatInputLocked = false;
@@ -10517,12 +11152,6 @@ public final class RpgScreen extends JPanel {
         if (combatOrigin == CombatOrigin.INITIAL_DUCT
                 || combatOrigin == CombatOrigin.SECOND_ROOM_CHASE) {
             gooEnemyDefeated = true;
-        }
-        if (combatOrigin == CombatOrigin.SECOND_ROOM_RANDOM) {
-            int cooldownDays = randomCooldownDays(RANDOM, 1, 3);
-            nextProgressionGooEncounterDay = currentDay + cooldownDays;
-            addEvent("PROGRESSÃO // A gosma de evento foi derrotada. Novo encontro só poderá ocorrer após "
-                    + cooldownDays + " dia(s).");
         }
         if (combatOrigin != CombatOrigin.SECOND_ROOM_CHASE) {
             floorGooPresent = true;
@@ -10545,7 +11174,8 @@ public final class RpgScreen extends JPanel {
             return;
         }
         inCombat = false;
-        playExplorationMusic();
+        resetCombatAttackCostEscalation();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         robotTurnPending = false;
         exhaustionCheckPending = false;
@@ -10554,13 +11184,6 @@ public final class RpgScreen extends JPanel {
             combatDelayTimer.stop();
         knightDefeated = true;
         knightSkillUpgradePending = !knightSkillUpgradeUsed;
-        if (progressionKnightEncounterActive) {
-            int cooldownDays = randomCooldownDays(RANDOM, 3, 5);
-            nextProgressionKnightEncounterDay = currentDay + cooldownDays;
-            progressionKnightEncounterActive = false;
-            addEvent("PROGRESSÃO // O Knight Latex de evento foi derrotado. Novo encontro só poderá ocorrer após "
-                    + cooldownDays + " dia(s).");
-        }
         knightEncounterStarted = false;
         knightBypassedAwaitingEntry = false;
         knightWaitingAtRoom2 = false;
@@ -10696,45 +11319,6 @@ public final class RpgScreen extends JPanel {
         addEvent("DADO // 1d" + safeSides + " = " + raw + penalty + ".");
         updateSituationDisplay();
         return total;
-    }
-
-    static int minimumOneRecoveryValue(int rawRoll, int modifier) {
-        return Math.max(1, rawRoll + modifier);
-    }
-
-    static int randomCooldownDays(Random random, int minimum, int maximum) {
-        if (random == null) throw new IllegalArgumentException("Random não pode ser nulo.");
-        if (minimum < 0 || maximum < minimum)
-            throw new IllegalArgumentException("Intervalo de cooldown inválido.");
-        return random.nextInt(maximum - minimum + 1) + minimum;
-    }
-
-    static int progressionGooChance(boolean weeklyMilestone) {
-        return weeklyMilestone ? 15 : 10;
-    }
-
-    static boolean paperAirplaneMeetsDieMinimum(int dieResult, int minimumDie) {
-        return minimumDie <= 0 || dieResult >= Math.max(1, Math.min(20, minimumDie));
-    }
-
-    /** Mantém a penalidade de Condenado, mas garante ao menos 1 ponto de recuperação. */
-    private int rollDieMinimumOne(int sides, String reason) {
-        int safeSides = Math.max(1, sides);
-        int raw = RANDOM.nextInt(safeSides) + 1;
-        int modifier = getCondenadoPenalty(safeSides);
-        int adjusted = raw + modifier;
-        int result = minimumOneRecoveryValue(raw, modifier);
-        lastDieSides = safeSides;
-        lastDieResult = result;
-        lastRollSummary = "1d" + safeSides + " = " + raw
-                + (modifier == 0 ? "" : " (Condenado " + modifier + ")")
-                + " → " + result + (adjusted < 1 ? " (mínimo de recuperação)" : "");
-        addEvent("DADO // 1d" + safeSides + " = " + raw
-                + (modifier == 0 ? "" : " (Condenado " + modifier + ") → " + adjusted)
-                + (adjusted < 1 ? "; recuperação mínima aplicada: 1" : "")
-                + (reason == null || reason.isBlank() ? "." : ". Motivo: " + reason + "."));
-        updateSituationDisplay();
-        return result;
     }
 
     /**
@@ -10874,35 +11458,35 @@ public final class RpgScreen extends JPanel {
     }
 
     private void applyInfectionGain(int amount, String reason) {
-        if (amount <= 0 || gameOver) {
+        if (amount <= 0 || gameOver)
             return;
-        }
         int incoming = amount;
         String equipmentBreakTitle = null;
         String equipmentBreakMessage = null;
 
-        // O escudo só absorve infecção quando está equipado e o jogador escolheu
-        // DEFENDER.
+        // O escudo só absorve infecção quando está equipado e o jogador escolheu DEFENDER.
         if (shieldDefendingThisTurn && incoming > 0 && hasUsableEquippedShield()) {
             if ("Escudo aprimorado".equals(equippedShield)) {
-                int shieldRemaining = IMPROVED_SHIELD_INFECTION_CAPACITY - improvedShieldInfectionAbsorbed;
+                int shieldRemaining = IRON_SHIELD_INFECTION_CAPACITY - improvedShieldInfectionAbsorbed;
                 int absorbed = Math.min(incoming, Math.max(0, shieldRemaining));
                 improvedShieldInfectionAbsorbed += absorbed;
                 incoming -= absorbed;
-                addEvent("EQUIPAMENTO // Escudo aprimorado absorveu **" + absorbed
-                        + "%** de infecção (" + improvedShieldInfectionAbsorbed + "/" + IMPROVED_SHIELD_INFECTION_CAPACITY + ").");
-                if (improvedShieldInfectionAbsorbed >= IMPROVED_SHIELD_INFECTION_CAPACITY) {
-                    equipmentBreakTitle = "EQUIPAMENTO // ESCUDO APRIMORADO SATURADO";
-                    equipmentBreakMessage = "Seu escudo está cheio de latex, você o deixa de canto para retirar o latex depois, pois o material dele é bem valioso para jogar fora";
+                addEvent("EQUIPAMENTO // Escudo de ferro absorveu **" + absorbed
+                        + "%** de infecção (" + improvedShieldInfectionAbsorbed + "/"
+                        + IRON_SHIELD_INFECTION_CAPACITY + ").");
+                if (improvedShieldInfectionAbsorbed >= IRON_SHIELD_INFECTION_CAPACITY) {
+                    equipmentBreakTitle = "EQUIPAMENTO // ESCUDO DE FERRO SATURADO";
+                    equipmentBreakMessage = "Seu escudo está cheio de látex, você o deixa de canto para retirar o látex depois, pois o material dele é bem valioso para jogar fora.";
                 }
             } else {
-                int shieldRemaining = 20 - shieldInfectionAbsorbed;
+                int shieldRemaining = CARDBOARD_SHIELD_INFECTION_CAPACITY - shieldInfectionAbsorbed;
                 int absorbed = Math.min(incoming, Math.max(0, shieldRemaining));
                 shieldInfectionAbsorbed += absorbed;
                 incoming -= absorbed;
                 addEvent("EQUIPAMENTO // Escudo de papelão absorveu **" + absorbed
-                        + "%** de infecção (" + shieldInfectionAbsorbed + "/20).");
-                if (shieldInfectionAbsorbed >= 20) {
+                        + "%** de infecção (" + shieldInfectionAbsorbed + "/"
+                        + CARDBOARD_SHIELD_INFECTION_CAPACITY + ").");
+                if (shieldInfectionAbsorbed >= CARDBOARD_SHIELD_INFECTION_CAPACITY) {
                     cardboardShieldActive = false;
                     removeItem("Escudo de papelão", 1);
                     equipmentBreakTitle = "EQUIPAMENTO // ESCUDO QUEBRADO";
@@ -10911,39 +11495,35 @@ public final class RpgScreen extends JPanel {
             }
         }
 
-        // A armadura contém no máximo 15 pontos de infecção antes de ficar
-        // inutilizável.
+        // O peitoral absorve até 20%; a armadura improvisada mantém seus 15% antigos.
         if (isCardboardArmorEquipped() && incoming > 0) {
             String armorItemName = equippedArmor;
-            int armorRemaining = 15 - armorInfectionAbsorbed;
+            int armorCapacity = getArmorInfectionCapacity(armorItemName);
+            int armorRemaining = armorCapacity - armorInfectionAbsorbed;
             int absorbed = Math.min(incoming, Math.max(0, armorRemaining));
             armorInfectionAbsorbed += absorbed;
             incoming -= absorbed;
-            addEvent("EQUIPAMENTO // Armadura improvisada absorveu **" + absorbed
-                    + "%** de infecção (" + armorInfectionAbsorbed + "/15).");
-            if (armorInfectionAbsorbed >= 15) {
+            addEvent("EQUIPAMENTO // " + armorItemName + " absorveu **" + absorbed
+                    + "%** de infecção (" + armorInfectionAbsorbed + "/" + armorCapacity + ").");
+            if (armorInfectionAbsorbed >= armorCapacity) {
                 improvisedArmorActive = false;
                 armorInfectionAbsorbed = 0;
                 armorPhysicalDamageTaken = 0;
                 removeItem(armorItemName, 1);
                 currentHp = Math.min(currentHp, getMaxHp());
                 equipmentBreakTitle = "EQUIPAMENTO // ARMADURA DANIFICADA";
-                equipmentBreakMessage = "Sua armadura está totalmente melecada com o látex, você tira ela para evitar que ele se espalhe por você...";
+                equipmentBreakMessage = "Sua proteção de papelão está totalmente coberta de látex e se torna inutilizável.";
             }
         }
 
-        int before = currentInfection;
-        if (incoming > 0 && reason != null && reason.contains("SALA 05 //")) {
+        if (incoming > 0 && reason != null && reason.contains("SALA 05 //"))
             room5LatexInfectionCause = true;
-        }
         currentInfection = clamp(currentInfection + incoming, 0, getMaxInfection());
         updateStatusDisplay();
-        if (reason != null && !reason.isBlank()) {
+        if (reason != null && !reason.isBlank())
             addEvent(reason);
-        }
-        if (incoming > 0) {
+        if (incoming > 0)
             addEvent("INFECÇÃO // Entrada final após proteções: **+" + incoming + "%**.");
-        }
         if (currentInfection >= getMaxInfection()) {
             triggerInfectionGameOver();
             return;
@@ -10953,8 +11533,6 @@ public final class RpgScreen extends JPanel {
             setStory(equipmentBreakTitle, equipmentBreakMessage);
             equipmentBreakNeedsAcknowledgement = inCombat;
             addEvent(equipmentBreakTitle + " // " + equipmentBreakMessage);
-            // Se a proteção quebrou durante o turno inimigo, a ação é pausada
-            // até o jogador confirmar a mensagem; depois o fluxo continua.
             pendingStoryAction = inCombat ? this::finishEnemyTurn : this::rebuildRoomOptions;
             updateSituationDisplay();
         }
@@ -10965,50 +11543,85 @@ public final class RpgScreen extends JPanel {
         if (amount <= 0 || gameOver)
             return;
         int remaining = amount;
+
+        // Escudos absorvem dano físico somente quando o jogador escolheu DEFENDER.
         if (shieldDefendingThisTurn && hasUsableEquippedShield()) {
             if ("Escudo aprimorado".equals(equippedShield)) {
-                int shieldRoom = IMPROVED_SHIELD_PHYSICAL_CAPACITY - improvedShieldPhysicalDamageTaken;
+                int shieldRoom = IRON_SHIELD_PHYSICAL_CAPACITY - improvedShieldPhysicalDamageTaken;
                 int absorbed = Math.min(remaining, Math.max(0, shieldRoom));
                 improvedShieldPhysicalDamageTaken += absorbed;
                 remaining -= absorbed;
-                addEvent("EQUIPAMENTO // Escudo aprimorado bloqueou **" + absorbed
-                        + "** de dano físico (" + improvedShieldPhysicalDamageTaken + "/" + IMPROVED_SHIELD_PHYSICAL_CAPACITY + ").");
-                if (improvedShieldPhysicalDamageTaken >= IMPROVED_SHIELD_PHYSICAL_CAPACITY) {
-                    String breakMessage = "As placas de ferro do seu escudo se soltam totalmente danificadas, enquanto a parte de papelão que estava dentro dele está totalmente destruída, você joga ele para longe já que está sem utilidade";
+                addEvent("EQUIPAMENTO // Escudo de ferro bloqueou **" + absorbed
+                        + "** de dano físico (" + improvedShieldPhysicalDamageTaken + "/"
+                        + IRON_SHIELD_PHYSICAL_CAPACITY + ").");
+                if (improvedShieldPhysicalDamageTaken >= IRON_SHIELD_PHYSICAL_CAPACITY) {
+                    String breakMessage = "As placas de ferro do seu escudo se soltam totalmente danificadas, enquanto a parte de papelão que estava dentro dele está destruída. Você o joga para longe, já que está sem utilidade.";
                     removeItem("Escudo aprimorado", 1);
                     improvedShieldPhysicalDamageTaken = 0;
                     improvedShieldInfectionAbsorbed = 0;
-                    setStory("EQUIPAMENTO // ESCUDO APRIMORADO QUEBRADO", breakMessage);
+                    setStory("EQUIPAMENTO // ESCUDO DE FERRO QUEBRADO", breakMessage);
                     equipmentBreakNeedsAcknowledgement = inCombat;
                     addEvent("EQUIPAMENTO // " + breakMessage);
                     pendingStoryAction = inCombat ? this::finishEnemyTurn : this::rebuildRoomOptions;
                 }
             } else {
-                int shieldRoom = 6 - shieldPhysicalDamageAbsorbed;
+                int shieldRoom = CARDBOARD_SHIELD_PHYSICAL_CAPACITY - shieldPhysicalDamageAbsorbed;
                 int absorbed = Math.min(remaining, Math.max(0, shieldRoom));
                 shieldPhysicalDamageAbsorbed += absorbed;
                 remaining -= absorbed;
-                addEvent("EQUIPAMENTO // Escudo de papelão bloqueou **" + absorbed + "** de dano físico ("
-                        + shieldPhysicalDamageAbsorbed + "/6).");
-                if (shieldPhysicalDamageAbsorbed >= 6) {
+                addEvent("EQUIPAMENTO // Escudo de papelão bloqueou **" + absorbed
+                        + "** de dano físico (" + shieldPhysicalDamageAbsorbed + "/"
+                        + CARDBOARD_SHIELD_PHYSICAL_CAPACITY + ").");
+                if (shieldPhysicalDamageAbsorbed >= CARDBOARD_SHIELD_PHYSICAL_CAPACITY) {
                     cardboardShieldActive = false;
                     removeItem("Escudo de papelão", 1);
                     setStory("EQUIPAMENTO // ESCUDO QUEBRADO",
-                            "Seu escudo cai no chão, com vários arranhões e buracos, não vale mais a pena usar ele...");
+                            "Seu escudo cai no chão, com vários arranhões e buracos; não vale mais a pena usar ele...");
                     equipmentBreakNeedsAcknowledgement = inCombat;
-                    addEvent("EQUIPAMENTO // Seu escudo quebrou por dano físico.");
+                    addEvent("EQUIPAMENTO // Seu escudo de papelão quebrou por dano físico.");
                     pendingStoryAction = inCombat ? this::finishEnemyTurn : this::rebuildRoomOptions;
                 }
             }
         }
+
+        // O peitoral absorve até 5 pontos antes de quebrar; o excedente do golpe
+        // continua e atinge o HP do personagem.
+        if (remaining > 0 && isCardboardArmorEquipped()
+                && "Peitoral de papelão".equals(equippedArmor)) {
+            String armorItemName = equippedArmor;
+            int armorRoom = CARDBOARD_CHESTPLATE_PHYSICAL_CAPACITY - armorPhysicalDamageTaken;
+            int absorbed = Math.min(remaining, Math.max(0, armorRoom));
+            armorPhysicalDamageTaken += absorbed;
+            remaining -= absorbed;
+            addEvent("EQUIPAMENTO // Peitoral de papelão absorveu **" + absorbed
+                    + "** de dano físico (" + armorPhysicalDamageTaken + "/"
+                    + CARDBOARD_CHESTPLATE_PHYSICAL_CAPACITY + ").");
+            if (armorPhysicalDamageTaken >= CARDBOARD_CHESTPLATE_PHYSICAL_CAPACITY) {
+                improvisedArmorActive = false;
+                armorInfectionAbsorbed = 0;
+                armorPhysicalDamageTaken = 0;
+                removeItem(armorItemName, 1);
+                currentHp = Math.min(currentHp, getMaxHp());
+                setStory("EQUIPAMENTO // PEITORAL DE PAPELÃO QUEBRADO",
+                        "O peitoral recebe impactos demais, as camadas de papelão se rompem e deixam de proteger seu corpo.");
+                equipmentBreakNeedsAcknowledgement = inCombat;
+                addEvent("EQUIPAMENTO // O peitoral de papelão quebrou após absorver 5 de dano físico.");
+                pendingStoryAction = inCombat ? this::finishEnemyTurn : this::rebuildRoomOptions;
+            }
+        }
+
         if (remaining > 0) {
             currentHp = Math.max(0, currentHp - remaining);
-            if (isCardboardArmorEquipped()) {
+            // A armadura improvisada antiga mantém sua regra: o dano atinge HP e
+            // também conta para a durabilidade; o peitoral novo é que absorve.
+            if (isCardboardArmorEquipped()
+                    && "Armadura improvisada".equals(equippedArmor)) {
                 String armorItemName = equippedArmor;
                 armorPhysicalDamageTaken += remaining;
-                addEvent("EQUIPAMENTO // Armadura recebeu o registro de " + remaining
-                        + " de dano físico (" + armorPhysicalDamageTaken + "/5).");
-                if (armorPhysicalDamageTaken >= 5) {
+                addEvent("EQUIPAMENTO // Armadura improvisada recebeu o registro de " + remaining
+                        + " de dano físico (" + armorPhysicalDamageTaken + "/"
+                        + IMPROVISED_ARMOR_PHYSICAL_CAPACITY + ").");
+                if (armorPhysicalDamageTaken >= IMPROVISED_ARMOR_PHYSICAL_CAPACITY) {
                     improvisedArmorActive = false;
                     armorInfectionAbsorbed = 0;
                     armorPhysicalDamageTaken = 0;
@@ -11017,21 +11630,22 @@ public final class RpgScreen extends JPanel {
                     setStory("EQUIPAMENTO // ARMADURA QUEBRADA",
                             "Sua armadura cai, totalmente danificada e inutilizável...");
                     equipmentBreakNeedsAcknowledgement = inCombat;
-                    addEvent("EQUIPAMENTO // Armadura quebrou após receber 5 de dano físico.");
+                    addEvent("EQUIPAMENTO // Armadura improvisada quebrou após receber 2 de dano físico.");
                     pendingStoryAction = inCombat ? this::finishEnemyTurn : this::rebuildRoomOptions;
                 }
             }
         }
+
         updateStatusDisplay();
         refreshEquipmentPanel();
         lastDamageSummary = "Você recebeu " + amount + " de dano físico.";
-        addEvent("DANO RECEBIDO // **" + amount + "** de dano físico; HP atual: " + currentHp + "/" + getMaxHp() + ".");
+        addEvent("DANO RECEBIDO // **" + amount + "** de dano físico; HP atual: "
+                + currentHp + "/" + getMaxHp() + ".");
         if (currentHp <= 0)
             triggerHpGameOver();
         updateSituationDisplay();
-        if (pendingStoryAction != null && !inCombat) {
+        if (pendingStoryAction != null && !inCombat)
             rebuildRoomOptions();
-        }
     }
 
     private void triggerHpGameOver() {
@@ -11039,7 +11653,8 @@ public final class RpgScreen extends JPanel {
             return;
         gameOver = true;
         inCombat = false;
-        playExplorationMusic();
+        resetCombatAttackCostEscalation();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         exhaustionCheckPending = false;
         if (combatOrigin == CombatOrigin.CUSTOM_PROFILE && !pendingEnemyDeathEnding.isBlank()) {
@@ -11063,7 +11678,8 @@ public final class RpgScreen extends JPanel {
         }
         gameOver = true;
         inCombat = false;
-        playExplorationMusic();
+        resetCombatAttackCostEscalation();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         String text = "Você desmaia no chão... Ao acordar após 2... 5...? Você nem sabe "
                 + "quantas horas se passaram, mas seu corpo está diferente. Sua cabeça está "
@@ -11083,7 +11699,8 @@ public final class RpgScreen extends JPanel {
         }
         gameOver = true;
         inCombat = false;
-        playExplorationMusic();
+        resetCombatAttackCostEscalation();
+        AudioManager.playExplorationMusic();
         enemyTurnPending = false;
         if (combatOrigin == CombatOrigin.CUSTOM_PROFILE && !pendingEnemyDeathEnding.isBlank()) {
             setStory("GAME OVER // " + currentEnemyName().toUpperCase(), pendingEnemyDeathEnding);
@@ -11185,6 +11802,17 @@ public final class RpgScreen extends JPanel {
         if (gameOver)
             return;
         currentDay++;
+        gymTrainingTrackedDay = currentDay;
+        gymTrainingUsesToday = 0;
+        if (hasEngineerRobot()) {
+            int beforeOverheat = robotOverheat;
+            robotOverheat = Math.max(0, robotOverheat - 50);
+            int reduction = beforeOverheat - robotOverheat;
+            if (reduction > 0) {
+                addEvent("MINI ROBÔ // Após um dia, o OverHeat diminuiu em 50 pontos percentuais: "
+                        + beforeOverheat + "% → " + robotOverheat + "%." );
+            }
+        }
         if (temporaryMaxEnergyBonus > 0 && currentDay > temporaryMaxEnergyBonusExpiresDay) {
             int expiredBonus = temporaryMaxEnergyBonus;
             temporaryMaxEnergyBonus = 0;

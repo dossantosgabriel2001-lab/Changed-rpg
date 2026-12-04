@@ -18,8 +18,8 @@
  *  - 16 pontos de atributos devem ser distribuídos.
  *  - 4 pontos de perícia devem ser distribuídos.
  *  - Cada atributo pode receber de 0 a 5 pontos.
- *  - Cada perícia pode receber de 0 a 4 pontos; os quatro pontos totais
- *    permitem concentrar toda a distribuição em uma única perícia, se desejado.
+ *  - Cada perícia pode receber até 2 pontos, mas somente uma pode chegar a 2.
+ *    Os quatro pontos podem ser distribuídos como 2+1+1 ou 1+1+1+1.
  *
  * FEEDBACK DE ERRO
  *  - Primeira tentativa inválida: o registro aparece com efeito de digitação.
@@ -58,6 +58,7 @@ import java.awt.event.WindowEvent;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 // Componentes Swing usados para montar a janela e seus controles.
 import javax.swing.BorderFactory;
@@ -188,8 +189,8 @@ public class App {
     /** Total de pontos disponíveis para as onze perícias. */
     private static final int TOTAL_SKILL_POINTS = 4;
 
-    /** Limite individual de uma perícia: até os quatro pontos totais. */
-    private static final int MAX_POINTS_PER_SKILL = TOTAL_SKILL_POINTS;
+    /** Limite individual de pontos distribuídos em uma perícia na criação. */
+    static final int MAX_POINTS_PER_SKILL = 2;
 
     /** Opacidade da janela de descrição: 0.90 significa 10% de transparência. */
     private static final float TOOLTIP_WINDOW_OPACITY = 0.90f;
@@ -584,12 +585,51 @@ public class App {
             return card;
         }
 
+        Map<String, String> savedSessionSummary = hasSession
+                ? CharacterSave.loadSession() : Map.of();
+        int displayedMaxHp = calculateSavedMaxHp(saved, savedSessionSummary);
+        int displayedMaxEnergy = calculateSavedMaxEnergy(saved, savedSessionSummary);
+        int displayedCurrentHp = savedSessionSummary.isEmpty()
+                ? displayedMaxHp : savedSessionInt(savedSessionSummary, "currentHp", displayedMaxHp);
+        int displayedCurrentEnergy = savedSessionSummary.isEmpty()
+                ? displayedMaxEnergy : savedSessionInt(savedSessionSummary, "currentEnergy", displayedMaxEnergy);
+        String progressionSummary = "";
+        if (!savedSessionSummary.isEmpty()) {
+            boolean knightReward = savedSessionBoolean(savedSessionSummary, "knightVictoryBonusGranted");
+            int gymEnergy = savedSessionInt(savedSessionSummary, "gymEnergyGainPoints", 0);
+            int gymHp = Math.max(0, gymEnergy) / 3;
+            if (knightReward) {
+                progressionSummary += "\nRECOMPENSA DO KNIGHT (MÁX.): HP +1 | ENERGIA +2";
+            }
+            if (gymEnergy > 0) {
+                progressionSummary += "\nTREINO (MÁX.): HP +" + gymHp + " | ENERGIA +" + gymEnergy;
+            }
+            int resistanceBonus = savedSessionStatBonus(savedSessionSummary, "Resistência");
+            int dexterityBonus = savedSessionStatBonus(savedSessionSummary, "Destreza");
+            int knightHp = knightReward ? 1 : 0;
+            int knightEnergy = knightReward ? 2 : 0;
+            int residualPermanentHp = Math.max(0,
+                    savedSessionInt(savedSessionSummary, "permanentMaxHpBonus", 0) - knightHp);
+            int residualPermanentEnergy = Math.max(0,
+                    savedSessionInt(savedSessionSummary, "permanentMaxEnergyBonus", 0)
+                            - knightEnergy - gymEnergy);
+            int otherHp = Math.max(0, resistanceBonus) * 2 + residualPermanentHp
+                    + (savedSessionBoolean(savedSessionSummary, "improvisedArmorActive") ? 2 : 0);
+            int otherEnergy = Math.max(0, resistanceBonus) * 3 + Math.max(0, dexterityBonus)
+                    + residualPermanentEnergy
+                    + savedSessionInt(savedSessionSummary, "temporaryMaxEnergyBonus", 0);
+            if (otherHp > 0 || otherEnergy > 0) {
+                progressionSummary += "\nOUTROS BÔNUS: HP +" + otherHp
+                        + " | ENERGIA +" + otherEnergy;
+            }
+        }
         String summary = "NOME: " + saved.name
                 + "\nIDADE: " + saved.age
                 + "\nCLASSE: " + saved.className
-                + "\n\nHP MÁXIMO: " + saved.maxHp
-                + "\nENERGIA MÁXIMA: " + saved.maxEnergy
+                + "\n\nHP: " + displayedCurrentHp + " / " + displayedMaxHp
+                + "\nENERGIA: " + displayedCurrentEnergy + " / " + displayedMaxEnergy
                 + "\nLIMITE DE INFECÇÃO: " + saved.maxInfection
+                + progressionSummary
                 + "\n\nCARACTERÍSTICA: " + saved.firstCharacteristic
                 + (saved.secondCharacteristic.isBlank() ? "" : " / " + saved.secondCharacteristic)
                 + "\nTRAUMA: " + saved.trauma
@@ -633,6 +673,51 @@ public class App {
         actions.add(delete);
         card.add(actions, BorderLayout.SOUTH);
         return card;
+    }
+
+    private static int savedSessionInt(Map<String, String> session, String key, int fallback) {
+        if (session == null) return fallback;
+        try {
+            return Integer.parseInt(session.getOrDefault(key, Integer.toString(fallback)).trim());
+        } catch (NumberFormatException exception) {
+            return fallback;
+        }
+    }
+
+    private static boolean savedSessionBoolean(Map<String, String> session, String key) {
+        return session != null && Boolean.parseBoolean(session.getOrDefault(key, "false"));
+    }
+
+    private static int savedSessionStatBonus(Map<String, String> session, String statName) {
+        int count = Math.max(0, Math.min(100, savedSessionInt(session, "statBonus.count", 0)));
+        int total = 0;
+        for (int index = 0; index < count; index++) {
+            String name = session.get("statBonus." + index + ".name");
+            if (name != null && name.equalsIgnoreCase(statName)) {
+                total += savedSessionInt(session, "statBonus." + index + ".value", 0);
+            }
+        }
+        return total;
+    }
+
+    static int calculateSavedMaxHp(RpgScreen.CharacterSheet sheet, Map<String, String> session) {
+        if (sheet == null) return 0;
+        if (session == null || session.isEmpty()) return sheet.maxHp;
+        int resistance = Math.max(0, savedSessionStatBonus(session, "Resistência"));
+        int permanentHp = savedSessionInt(session, "permanentMaxHpBonus", 0);
+        int gymHp = Math.max(0, savedSessionInt(session, "gymEnergyGainPoints", 0)) / 3;
+        int armorHp = savedSessionBoolean(session, "improvisedArmorActive") ? 2 : 0;
+        return sheet.maxHp + resistance * 2 + permanentHp + gymHp + armorHp;
+    }
+
+    static int calculateSavedMaxEnergy(RpgScreen.CharacterSheet sheet, Map<String, String> session) {
+        if (sheet == null) return 0;
+        if (session == null || session.isEmpty()) return sheet.maxEnergy;
+        int resistance = Math.max(0, savedSessionStatBonus(session, "Resistência"));
+        int dexterity = Math.max(0, savedSessionStatBonus(session, "Destreza"));
+        return sheet.maxEnergy + resistance * 3 + dexterity
+                + savedSessionInt(session, "permanentMaxEnergyBonus", 0)
+                + savedSessionInt(session, "temporaryMaxEnergyBonus", 0);
     }
 
     private JButton createDeleteSlotButton(int slot) {
@@ -1607,14 +1692,17 @@ public class App {
         refreshValidationDetails();
     }
 
-    /** Adiciona ou remove um ponto de perícia, sem ultrapassar os quatro pontos totais. */
+    /** Adiciona ou remove um ponto respeitando a distribuição 2+1+1 ou 1+1+1+1. */
     private void changeSkill(int index, int amount) {
         if (index < 0 || index >= skillValues.length) {
             return;
         }
-        if (amount > 0 && (skillValues[index] >= MAX_POINTS_PER_SKILL
-                || getSkillPointsSpent() >= TOTAL_SKILL_POINTS)) {
-            return;
+        if (amount > 0) {
+            boolean anotherSkillHasTwo = hasOtherSkillWithTwoPoints(index);
+            if (getSkillPointsSpent() >= TOTAL_SKILL_POINTS
+                    || !canIncreaseSkillValue(skillValues[index], anotherSkillHasTwo)) {
+                return;
+            }
         }
         if (amount < 0 && skillValues[index] <= 0) {
             return;
@@ -1624,6 +1712,30 @@ public class App {
         skillValueLabels[index].setText(Integer.toString(skillValues[index]));
         updateSkillControls();
         refreshValidationDetails();
+    }
+
+    private boolean hasOtherSkillWithTwoPoints(int ignoredIndex) {
+        for (int i = 0; i < skillValues.length; i++) {
+            if (i != ignoredIndex && skillValues[i] >= 2) return true;
+        }
+        return false;
+    }
+
+    static boolean canIncreaseSkillValue(int currentValue, boolean anotherSkillHasTwoPoints) {
+        return currentValue >= 0 && currentValue < MAX_POINTS_PER_SKILL
+                && (currentValue == 0 || !anotherSkillHasTwoPoints);
+    }
+
+    static boolean isValidSkillDistribution(int[] values) {
+        if (values == null || values.length != SKILLS.length) return false;
+        int total = 0;
+        int skillsAtTwo = 0;
+        for (int value : values) {
+            if (value < 0 || value > MAX_POINTS_PER_SKILL) return false;
+            total += value;
+            if (value == 2) skillsAtTwo++;
+        }
+        return total == TOTAL_SKILL_POINTS && skillsAtTwo <= 1;
     }
 
     /** Atualiza contador e habilitação das setas dos atributos. */
@@ -1655,7 +1767,7 @@ public class App {
                     Integer.toString(skillValues[i] + classBonus));
             skillDecreaseButtons[i].setEnabled(skillValues[i] > 0);
             skillIncreaseButtons[i].setEnabled(spent < TOTAL_SKILL_POINTS
-                    && skillValues[i] < MAX_POINTS_PER_SKILL);
+                    && canIncreaseSkillValue(skillValues[i], hasOtherSkillWithTwoPoints(i)));
         }
         updatePrimaryStatuses();
     }
@@ -1880,6 +1992,9 @@ public class App {
         if (skillPointsRemaining > 0) {
             errors.add("[PERÍCIAS] Distribua os " + skillPointsRemaining
                     + " pontos de perícia restantes.");
+        } else if (!isValidSkillDistribution(skillValues)) {
+            errors.add("[PERÍCIAS] Use uma destas distribuições: uma perícia com 2 pontos e duas com 1, "
+                    + "ou quatro perícias diferentes com 1 ponto cada. Apenas uma perícia pode ter 2 pontos.");
         }
 
         String firstCharacteristic =
