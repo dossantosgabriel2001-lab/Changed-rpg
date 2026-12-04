@@ -18,15 +18,14 @@ import javax.sound.sampled.SourceDataLine;
  * Procura as faixas em assets/audio e tenta primeiro tocar no formato WAV
  * original. Se o dispositivo não aceitar esse formato, converte para PCM
  * 44.1 kHz / 16-bit / estéreo. Inclui um modo de diagnóstico executável:
- * java -cp bin AudioManager [creation|exploration|battle|knight|snow]
+ * java -cp bin AudioManager [creation|exploration|battle|knight]
  */
 public final class AudioManager {
     private enum Track {
         CHARACTER_CREATION("character_creation.wav"),
         EXPLORATION("normal.wav"),
         NORMAL_BATTLE("battle_normal.wav"),
-        KNIGHT_BATTLE("battle_knight.wav"),
-        SNOW_FIGHT("snow_fight.wav");
+        KNIGHT_BATTLE("battle_knight.wav");
 
         final String fileName;
         Track(String fileName) { this.fileName = fileName; }
@@ -50,7 +49,6 @@ public final class AudioManager {
     public static void playBattleMusic(boolean knightBattle) {
         play(knightBattle ? Track.KNIGHT_BATTLE : Track.NORMAL_BATTLE);
     }
-    public static void playSnowFightMusic() { play(Track.SNOW_FIGHT); }
 
     public static void stop() {
         synchronized (LOCK) {
@@ -258,8 +256,6 @@ public final class AudioManager {
             Path sourceLayout = base.resolve("src").resolve("assets")
                     .resolve("audio").resolve(fileName).normalize();
             if (Files.isRegularFile(sourceLayout)) return sourceLayout;
-            Path besideApplication = base.resolve(fileName).normalize();
-            if (Files.isRegularFile(besideApplication)) return besideApplication;
         }
         return null;
     }
@@ -273,7 +269,7 @@ public final class AudioManager {
         }
     }
 
-    /** Diagnóstico: java -cp bin AudioManager [creation|exploration|battle|knight|snow] */
+    /** Diagnóstico: java -cp bin AudioManager [creation|exploration|battle|knight] */
     public static void main(String[] args) throws InterruptedException {
         System.out.println("=== DIAGNÓSTICO DE ÁUDIO DO RPG ===");
         System.out.println("Java: " + System.getProperty("java.version"));
@@ -308,8 +304,6 @@ public final class AudioManager {
                 case "exploration", "exploracao", "normal" -> Track.EXPLORATION;
                 case "battle", "luta" -> Track.NORMAL_BATTLE;
                 case "knight", "cavaleiro" -> Track.KNIGHT_BATTLE;
-                case "snow", "snowfight", "snow_fight" -> Track.SNOW_FIGHT;
-                case "creation", "criacao" -> Track.CHARACTER_CREATION;
                 default -> Track.CHARACTER_CREATION;
             };
             tests = new Track[] { selected };

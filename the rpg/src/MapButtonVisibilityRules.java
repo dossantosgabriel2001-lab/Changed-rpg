@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 public final class MapButtonVisibilityRules {
     public static final String SIDECAR_SUFFIX = ".visibility.properties";
     private static final Pattern BUTTON_RULE = Pattern.compile(
-            "^button\\.([1-9][0-9]*)\\.(hideWhenUsedUp|visibleAfterButtonId|hideAfterButtonId)$");
+            "^button\\.([1-9][0-9]*)\\.(hideWhenUsedUp|visibleAfterButtonId|hideAfterButtonId|visibleAfterButtonId2|hideAfterButtonId2|hideAfterEnemyId)$");
 
     private MapButtonVisibilityRules() { }
 
@@ -20,11 +20,18 @@ public final class MapButtonVisibilityRules {
         public final boolean hideWhenUsedUp;
         public final int visibleAfterButtonId;
         public final int hideAfterButtonId;
+        public final int visibleAfterButtonId2;
+        public final int hideAfterButtonId2;
+        public final String hideAfterEnemyId;
 
-        public Rule(boolean hideWhenUsedUp, int visibleAfterButtonId, int hideAfterButtonId) {
+        public Rule(boolean hideWhenUsedUp, int visibleAfterButtonId, int hideAfterButtonId,
+                int visibleAfterButtonId2, int hideAfterButtonId2, String hideAfterEnemyId) {
             this.hideWhenUsedUp = hideWhenUsedUp;
             this.visibleAfterButtonId = Math.max(0, visibleAfterButtonId);
             this.hideAfterButtonId = Math.max(0, hideAfterButtonId);
+            this.visibleAfterButtonId2 = Math.max(0, visibleAfterButtonId2);
+            this.hideAfterButtonId2 = Math.max(0, hideAfterButtonId2);
+            this.hideAfterEnemyId = hideAfterEnemyId == null ? "" : hideAfterEnemyId;
         }
     }
 
@@ -55,6 +62,9 @@ public final class MapButtonVisibilityRules {
                     case "hideWhenUsedUp" -> rule.hideWhenUsedUp = Boolean.parseBoolean(value);
                     case "visibleAfterButtonId" -> rule.visibleAfterButtonId = parseNonNegative(value);
                     case "hideAfterButtonId" -> rule.hideAfterButtonId = parseNonNegative(value);
+                    case "visibleAfterButtonId2" -> rule.visibleAfterButtonId2 = parseNonNegative(value);
+                    case "hideAfterButtonId2" -> rule.hideAfterButtonId2 = parseNonNegative(value);
+                    case "hideAfterEnemyId" -> rule.hideAfterEnemyId = value;
                     default -> { }
                 }
             } catch (NumberFormatException ignored) {
@@ -64,9 +74,12 @@ public final class MapButtonVisibilityRules {
 
         Map<Integer, Rule> result = new LinkedHashMap<>();
         mutable.forEach((id, rule) -> {
-            if (rule.hideWhenUsedUp || rule.visibleAfterButtonId > 0 || rule.hideAfterButtonId > 0) {
-                result.put(id, new Rule(rule.hideWhenUsedUp,
-                        rule.visibleAfterButtonId, rule.hideAfterButtonId));
+            if (rule.hideWhenUsedUp || rule.visibleAfterButtonId > 0 || rule.hideAfterButtonId > 0
+                    || rule.visibleAfterButtonId2 > 0 || rule.hideAfterButtonId2 > 0
+                    || !rule.hideAfterEnemyId.isBlank()) {
+                result.put(id, new Rule(rule.hideWhenUsedUp, rule.visibleAfterButtonId,
+                        rule.hideAfterButtonId, rule.visibleAfterButtonId2,
+                        rule.hideAfterButtonId2, rule.hideAfterEnemyId));
             }
         });
         return Map.copyOf(result);
@@ -85,5 +98,8 @@ public final class MapButtonVisibilityRules {
         boolean hideWhenUsedUp;
         int visibleAfterButtonId;
         int hideAfterButtonId;
+        int visibleAfterButtonId2;
+        int hideAfterButtonId2;
+        String hideAfterEnemyId = "";
     }
 }

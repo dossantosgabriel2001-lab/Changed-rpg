@@ -1175,6 +1175,10 @@ public class App {
         // descrição longa ocupe a área visual do seletor ou do cartão seguinte.
         for (JTextArea description : choiceDescriptionLabels) {
             if (description != null) {
+                String visibleText = description.getText();
+                int estimatedRows = Math.max(3, Math.min(10, (visibleText.length() + 39) / 40));
+                description.setRows(estimatedRows);
+                description.setMaximumSize(new Dimension(Integer.MAX_VALUE, Math.max(82, estimatedRows * 17 + 10)));
                 description.setCaretPosition(0);
                 description.revalidate();
                 description.repaint();
@@ -1199,7 +1203,7 @@ public class App {
             return "Em luta, a cada 2 golpes o próximo não gasta energia.";
         }
         if ("Gambiara".equals(choice)) {
-            return "Ao fazer um craft, role 1d20 + bônus de Destreza. A cada 4 pontos no resultado, economiza 1 material comum; a cada 15 pontos, economiza 1 material raro. Também funciona ao aprimorar o mini robô.";
+            return "Ao fazer crafts ou aprimorar o mini robô, role 1d20 + Destreza: a cada 4 pontos, economiza 1 material comum; a cada 15, 1 material raro.";
         }
         return "Selecione uma característica.";
     }
@@ -1209,7 +1213,7 @@ public class App {
             return "Não consegue finalizar a vida de alguém humano.";
         }
         if ("Sono leve".equals(choice)) {
-            return "Ao dormir, a energia e o HP regenerados são reduzidos pela metade.";
+            return "Ao dormir, a recuperação é reduzida em 3 de energia e 2 HP.";
         }
         if ("Fraqueza".equals(choice)) {
             return "Todos os ataques causam dano reduzido em 1/3.";
@@ -1219,7 +1223,7 @@ public class App {
                     + "recebem -1. Permite escolher uma segunda característica.";
         }
         if ("Atrasado".equals(choice)) {
-            return "A partir do dia 14, os eventos de progressão avançam como se 2 semanas extras tivessem se passado.";
+            return "Começa a adiantar a progressão a partir do dia 14, fazendo os eventos avançarem como se 2 semanas extras tivessem se passado.";
         }
         return "Selecione um trauma.";
     }

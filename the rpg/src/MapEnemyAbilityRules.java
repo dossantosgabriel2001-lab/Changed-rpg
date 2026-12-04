@@ -529,6 +529,25 @@ public final class MapEnemyAbilityRules {
         return getNextAbilityIndex(load(mapFile), enemyId, sourceAbilityIndex);
     }
 
+    /** Habilita/desabilita se a habilidade pode ser escolhida pela seleção aleatória. */
+    public static boolean isAbilityRandomEligible(Path mapFile, String enemyId, int abilityIndex) {
+        if (mapFile == null || enemyId == null || abilityIndex < 0) return true;
+        Properties properties = read(sidecar(mapFile));
+        String key = abilityConfigKey(enemyId, abilityIndex, "randomEligible");
+        return Boolean.parseBoolean(properties.getProperty(key, "true"));
+    }
+
+    public static void saveAbilityRandomEligible(Path mapFile, String enemyId,
+            int abilityIndex, boolean eligible) throws IOException {
+        if (mapFile == null || enemyId == null || enemyId.isBlank() || abilityIndex < 0) return;
+        Path path = sidecar(mapFile);
+        Properties properties = read(path);
+        String key = abilityConfigKey(enemyId, abilityIndex, "randomEligible");
+        if (eligible) properties.remove(key);
+        else properties.setProperty(key, "false");
+        write(path, properties);
+    }
+
     public static void saveRule(Path mapFile, String enemyId, int sourceIndex, int targetIndex)
             throws IOException {
         if (mapFile == null || enemyId == null || enemyId.isBlank() || sourceIndex < 0) return;
