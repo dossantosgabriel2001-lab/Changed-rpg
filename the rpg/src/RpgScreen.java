@@ -105,6 +105,7 @@ public final class RpgScreen extends JPanel {
     private Map<Integer, MapButtonVisibilityRules.Rule> mapButtonVisibilityRules = Map.of();
     /** Regras de custo e recompensa das trocas configuradas nos botões do mapa. */
     private Map<Integer, MapButtonTradeRules.TradeRule> mapButtonTradeRules = Map.of();
+    private Map<Integer, MapButtonStatusCheckRules.Rule> mapButtonStatusCheckRules = Map.of();
     private Map<String, Map<Integer, Integer>> mapEnemyNextAbilityRules = Map.of();
     private Map<String, Map<Integer, Boolean>> mapEnemyDefendibleRules = Map.of();
     private Map<String, Map<Integer, MapEnemyAbilityRules.AbilityConfig>> mapEnemyAbilityConfigs = Map.of();
@@ -495,6 +496,7 @@ public final class RpgScreen extends JPanel {
         add(createMainColumns(), BorderLayout.CENTER);
         mapButtonVisibilityRules = MapButtonVisibilityRules.load(MapLayout.findGameMapFile());
         mapButtonTradeRules = MapButtonTradeRules.load(MapLayout.findGameMapFile());
+        mapButtonStatusCheckRules = MapButtonStatusCheckRules.load(MapLayout.findGameMapFile());
         mapEnemyNextAbilityRules = MapEnemyAbilityRules.load(MapLayout.findGameMapFile());
         mapEnemyDefendibleRules = MapEnemyAbilityRules.loadDefendibleRules(MapLayout.findGameMapFile());
         mapEnemyAbilityConfigs = MapEnemyAbilityRules.loadAbilityConfigs(MapLayout.findGameMapFile());
@@ -4191,6 +4193,38 @@ public final class RpgScreen extends JPanel {
             showMapActionError(button, message);
             return;
         }
+            MapButtonStatusCheckRules.Rule statusRule = MapButtonStatusCheckRules.get(
+                mapButtonStatusCheckRules, button.id);
+            if (statusRule.enabled) {
+                int die = rollDie(20);
+                int modifier = getStatModifier(statusRule.statusName);
+                int total = die + modifier;
+                int rerolled = maybeUsePersistentReroll(20, modifier,
+                    statusRule.difficulty, total, button.label);
+                if (rerolled != total) {
+                total = rerolled;
+                die = total - modifier;
+                }
+                boolean success = MapButtonStatusCheckRules.isSuccess(
+                        die, modifier, statusRule.difficulty);
+                String checkResult = "Teste de " + statusRule.statusName + ": 1d20 (" + die
+                    + ") + " + formatSigned(modifier) + " = " + total + " (CD "
+                    + statusRule.difficulty + "). " + (success ? "SUCESSO." : "FALHA.");
+                if (!success) {
+                if (statusRule.consumeUseOnFailure) consumeRoomButtonUse(button);
+                String failure = button.failureText.isBlank()
+                    ? "Você não conseguiu passar no teste de status."
+                    : button.failureText;
+                setStory("TESTE DE STATUS // FALHA — " + button.label,
+                    failure + "\n\n" + checkResult);
+                addEvent("BOTÃO // " + button.label + " falhou no teste de status. " + checkResult);
+                applyMapButtonRetryCooldown(button);
+                applyMapButtonReputation(button, false);
+                rebuildRoomOptions();
+                return;
+                }
+                addEvent("BOTÃO // " + button.label + " passou no teste de status. " + checkResult);
+            }
         int buttonEnergyCost = mapButtonEnergyCost(
                 button, customButtonUses.getOrDefault(button.id, 0));
         if (buttonEnergyCost > 0

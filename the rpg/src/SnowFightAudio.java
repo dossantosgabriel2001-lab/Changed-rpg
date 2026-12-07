@@ -19,18 +19,26 @@ public final class SnowFightAudio {
 
     /** Inicia o WAV em loop, procurando-o nas mesmas pastas de áudio do RPG. */
     public static void play(String fileName) {
-        stop();
-        final long token;
-        synchronized (LOCK) {
-            token = ++generation;
-            worker = new Thread(() -> playInternal(fileName, token), "Snow_Fight");
-            worker.setDaemon(true);
-            worker.start();
+        synchronized (AudioManager.TRANSITION_LOCK) {
+            AudioManager.stopForTrackChange();
+            stopForTrackChange();
+            synchronized (LOCK) {
+                long token = ++generation;
+                worker = new Thread(() -> playInternal(fileName, token), "Snow_Fight");
+                worker.setDaemon(true);
+                worker.start();
+            }
         }
     }
 
     /** Interrompe a trilha personalizada e libera o dispositivo de áudio. */
     public static void stop() {
+        synchronized (AudioManager.TRANSITION_LOCK) {
+            stopForTrackChange();
+        }
+    }
+
+    static void stopForTrackChange() {
         Clip clip;
         synchronized (LOCK) {
             generation++;

@@ -31,6 +31,7 @@ public final class AudioManager {
         Track(String fileName) { this.fileName = fileName; }
     }
 
+    static final Object TRANSITION_LOCK = new Object();
     private static final Object LOCK = new Object();
     private static final int BUFFER_SIZE = 16 * 1024;
     private static final int OUTPUT_BUFFER_SIZE = 64 * 1024;
@@ -51,6 +52,13 @@ public final class AudioManager {
     }
 
     public static void stop() {
+        synchronized (TRANSITION_LOCK) {
+            SnowFightAudio.stopForTrackChange();
+            stopForTrackChange();
+        }
+    }
+
+    static void stopForTrackChange() {
         synchronized (LOCK) {
             generation++;
             currentTrack = null;
@@ -60,19 +68,22 @@ public final class AudioManager {
     }
 
     private static void play(Track track) {
-        synchronized (LOCK) {
-            if (currentTrack == track) {
-                // Não cria duas cópias da mesma faixa enquanto a primeira carrega.
-                if (activeLine == null || activeLine.isOpen()) return;
+        synchronized (TRANSITION_LOCK) {
+            SnowFightAudio.stopForTrackChange();
+            synchronized (LOCK) {
+                if (currentTrack == track) {
+                    // Não cria duas cópias da mesma faixa enquanto a primeira carrega.
+                    if (activeLine == null || activeLine.isOpen()) return;
+                }
+                generation++;
+                long token = generation;
+                currentTrack = track;
+                closeActiveLine();
+                Thread worker = new Thread(() -> streamTrack(track, token),
+                        "RPG-Audio-" + track.name());
+                worker.setDaemon(true);
+                worker.start();
             }
-            generation++;
-            long token = generation;
-            currentTrack = track;
-            closeActiveLine();
-            Thread worker = new Thread(() -> streamTrack(track, token),
-                    "RPG-Audio-" + track.name());
-            worker.setDaemon(true);
-            worker.start();
         }
     }
 

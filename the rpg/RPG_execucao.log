@@ -1,6 +1,9 @@
-[2026-12-04 12:26:26] Inicializando RPG
-[2026-12-04 12:26:26] Executável: D:\Evil projeto obscuro 2\Changed-rpg\the rpg\RPG.exe
-[2026-12-04 12:26:26] JAR selecionado: D:\Evil projeto obscuro 2\Changed-rpg\the rpg\RPG.jar
-[2026-12-04 12:26:26] Java selecionado: C:\Program Files\Java\jdk-17\bin\javaw.exe
-[2026-12-04 12:26:26] O jogo será iniciado a partir do RPG.jar externo desta pasta.
-[2026-12-04 12:26:40] RPG encerrado normalmente.
+[2026-12-07 00:54:38] Inicializando RPG
+[2026-12-07 00:54:38] Executável: D:\Evil projeto obscuro 3\Changed-rpg\the rpg\RPG.exe
+[2026-12-07 00:54:38] JAR selecionado: D:\Evil projeto obscuro 3\Changed-rpg\the rpg\RPG.jar
+[2026-12-07 00:54:38] Java selecionado: C:\Program Files\Java\jdk-17\bin\javaw.exe
+[2026-12-07 00:54:38] O jogo será iniciado a partir do RPG.jar externo desta pasta.
+[RPG AUDIO] TOCANDO EXPLORATION | arquivo=D:\Evil projeto obscuro 3\Changed-rpg\the rpg\assets\audio\normal.wav | formato=PCM_SIGNED 48000.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | dispositivo=interface SourceDataLine supporting 8 audio formats, and buffers of at least 32 bytes
+[RPG AUDIO] Reprodução interrompida.
+[RPG AUDIO] Reproduzindo D:\Evil projeto obscuro 3\Changed-rpg\the rpg\assets\audio\snow_fight.wav
+[2026-12-07 00:56:58] RPG encerrado normalmente.

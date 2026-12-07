@@ -6,10 +6,13 @@ ARQUIVOS
 - CharacterSave.java: salvamento local da ficha.
 - TerminalScrollBarUI.java: barras de rolagem no estilo do terminal.
 
-COMPILAR
-Abra o terminal nesta pasta e execute:
+COMPILAR O JOGO
+Abra o PowerShell na pasta "the rpg" e execute:
 
-javac -encoding UTF-8 App.java RpgScreen.java CharacterSave.java TerminalScrollBarUI.java
+.\build.ps1
+
+O script compila todos os arquivos Java de src e atualiza as classes do RPG.jar,
+preservando o manifesto e os demais arquivos já empacotados. O RPG.exe inicia esse JAR.
 
 EXECUTAR
 java App
