@@ -1,9 +1,7 @@
-[2026-12-07 00:54:38] Inicializando RPG
-[2026-12-07 00:54:38] Executável: D:\Evil projeto obscuro 3\Changed-rpg\the rpg\RPG.exe
-[2026-12-07 00:54:38] JAR selecionado: D:\Evil projeto obscuro 3\Changed-rpg\the rpg\RPG.jar
-[2026-12-07 00:54:38] Java selecionado: C:\Program Files\Java\jdk-17\bin\javaw.exe
-[2026-12-07 00:54:38] O jogo será iniciado a partir do RPG.jar externo desta pasta.
-[RPG AUDIO] TOCANDO EXPLORATION | arquivo=D:\Evil projeto obscuro 3\Changed-rpg\the rpg\assets\audio\normal.wav | formato=PCM_SIGNED 48000.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | dispositivo=interface SourceDataLine supporting 8 audio formats, and buffers of at least 32 bytes
-[RPG AUDIO] Reprodução interrompida.
-[RPG AUDIO] Reproduzindo D:\Evil projeto obscuro 3\Changed-rpg\the rpg\assets\audio\snow_fight.wav
-[2026-12-07 00:56:58] RPG encerrado normalmente.
+[2026-12-07 18:11:46] Inicializando RPG
+[2026-12-07 18:11:46] Executável: C:\Users\Aluno\Downloads\Cavalo\Changed-rpg\the rpg\RPG.exe
+[2026-12-07 18:11:46] JAR selecionado: C:\Users\Aluno\Downloads\Cavalo\Changed-rpg\the rpg\RPG.jar
+[2026-12-07 18:11:46] Java selecionado: C:\Program Files\Eclipse Adoptium\jdk-21.0.7.6-hotspot\bin\javaw.exe
+[2026-12-07 18:11:46] O jogo será iniciado a partir do RPG.jar externo desta pasta.
+[RPG AUDIO] TOCANDO EXPLORATION | arquivo=C:\Users\Aluno\Downloads\Cavalo\Changed-rpg\the rpg\assets\audio\normal.wav | formato=PCM_SIGNED 48000.0 Hz, 16 bit, stereo, 4 bytes/frame, little-endian | dispositivo=interface SourceDataLine supporting 8 audio formats, and buffers of at least 32 bytes
+[2026-12-07 18:12:00] RPG encerrado normalmente.
